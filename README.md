@@ -100,7 +100,8 @@ Optional integrations:
   [Mail System](https://www.drupal.org/project/mailsystem),
   [Symfony Mailer Lite](https://www.drupal.org/project/symfony_mailer_lite)
   or [Drupal Symfony Mailer Plus](https://www.drupal.org/project/symfony_mailer)
-  (2.x) is guarded; see *How it works*.
+  (2.x; its native emails only with its Mailer Transport module enabled) is
+  guarded; see *How it works*.
 - [Environment Indicator](https://www.drupal.org/project/environment_indicator)
   is checked for a label that disagrees with the detected environment.
 
@@ -331,6 +332,9 @@ the runtime environment, and keeps only the policy table in configuration.
   | Mailer Plus 2.x, overridden or native   | `MessageEvent`             |
   | Symfony Mailer 1.x native emails        | not guarded (see below)    |
 
+  Mailer Plus dispatches `MessageEvent` for native emails only when its
+  Mailer Transport module is enabled; the status report warns when it is not.
+
   Mail sent later, without `hook_mail_alter()`: Queue Mail stores messages
   in its own alter hook (which on Drupal 11 runs before this one) and its
   worker calls the Mail plugin directly, so the guard applies the policy
@@ -366,7 +370,8 @@ the runtime environment, and keeps only the policy table in configuration.
   refunds, voids, captures, saved-card deletion and recurring charges call
   the plugin of whatever gateway a payment references. So a gateway the
   guard disables also has every credential blanked (each string of its
-  plugin configuration except the mode, label and payment method types)
+  plugin configuration except the mode, display label, payment method types
+  and whether billing information is collected)
   and its mode set to test: with no key, every call fails at the provider.
   A gateway is disabled in disable mode and lockdown, when a live-format
   key is in force (stored, from settings.php, from a Key module override,
@@ -383,9 +388,11 @@ the runtime environment, and keeps only the policy table in configuration.
   blank keys to production. Saves from the gateway's edit form and
   configuration imports are kept as they are.
 - **Webhooks** are refused by a request subscriber that runs just after
-  routing (priority 31), before access checks and controllers, with a
-  short uncacheable response and the page cache kill switch. Sub-requests
-  are refused too.
+  routing (priority 31), before any controller, with a short uncacheable
+  response and the page cache kill switch. Drupal checks a route's access
+  while routing, so a webhook whose own access check denies the request
+  gets Drupal's 403 rather than the configured response; either way its
+  controller never runs. Sub-requests are refused too.
 
 ### Databases and hosts
 

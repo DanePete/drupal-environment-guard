@@ -41,8 +41,8 @@ final class WebhookGuardSubscriber implements EventSubscriberInterface {
    * {@inheritdoc}
    */
   public static function getSubscribedEvents(): array {
-    // Directly after the router listener (32), before access checks (8), so
-    // a refused webhook never reaches its controller or an access callback.
+    // Directly after the router listener (32), which also checks the route's
+    // access, and before any controller: a refused webhook never runs.
     return [KernelEvents::REQUEST => ['onRequest', 31]];
   }
 
