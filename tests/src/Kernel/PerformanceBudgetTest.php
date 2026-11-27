@@ -278,33 +278,33 @@ final class PerformanceBudgetTest extends EnvironmentGuardKernelTestBase {
   public function testActivityWrites(): void {
     $this->setPolicy('development', ['http' => ['mode' => 'denylist', 'denied_hosts' => ['erp.example.com']]]);
     $client = $this->container->get('http_client');
-    for ($i = 0; $i < 200; $i++) {
-      try {
-        $client->request('GET', 'https://erp.example.com/');
-      }
-      catch (\Throwable) {
-        // Blocked, as expected.
-      }
-    }
     $recorder = $this->container->get('environment_guard.activity');
-    // 200 blocked calls cost one read of the known items and one merge for
-    // the one host: a single upsert on MySQL, a lookup and a write on SQLite,
-    // and one statement more on PostgreSQL.
-    $many = $this->queries(static fn () => $recorder->destruct());
-    $this->assertLessThanOrEqual(4, $many);
-    $this->assertSame(200, $recorder->getActivity()['http_blocked'][0]['count']);
+    $block = static function (int $times) use ($client): void {
+      for ($i = 0; $i < $times; $i++) {
+        try {
+          $client->request('GET', 'https://erp.example.com/');
+        }
+        catch (\Throwable) {
+          // Blocked, as expected.
+        }
+      }
+    };
 
-    // One more call costs no fewer queries: writes grow with the number of
-    // distinct items, never with the number of calls.
-    try {
-      $client->request('GET', 'https://erp.example.com/');
-    }
-    catch (\Throwable) {
-      // Blocked, as expected.
-    }
+    // The first write for a host reads the known items and inserts its row:
+    // a single upsert on MySQL, a lookup and a write on SQLite, and one
+    // statement more on PostgreSQL.
+    $block(1);
+    $this->assertLessThanOrEqual(4, $this->queries(static fn () => $recorder->destruct()));
+
+    // Later writes update the row. 200 calls cost no more than one does:
+    // writes grow with the number of distinct items, never with calls.
+    $block(200);
+    $many = $this->queries(static fn () => $recorder->destruct());
+    $block(1);
     $one = $this->queries(static fn () => $recorder->destruct());
+    $this->assertLessThanOrEqual(4, $many);
     $this->assertLessThanOrEqual($one, $many);
-    $this->assertSame(201, $recorder->getActivity()['http_blocked'][0]['count']);
+    $this->assertSame(202, $recorder->getActivity()['http_blocked'][0]['count']);
   }
 
 }
