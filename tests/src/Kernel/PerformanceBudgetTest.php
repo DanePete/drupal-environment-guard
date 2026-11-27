@@ -288,9 +288,23 @@ final class PerformanceBudgetTest extends EnvironmentGuardKernelTestBase {
     }
     $recorder = $this->container->get('environment_guard.activity');
     // 200 blocked calls cost one read of the known items and one merge for
-    // the one host (a single upsert on MySQL, a lookup and a write on SQLite).
-    $this->assertLessThanOrEqual(3, $this->queries(static fn () => $recorder->destruct()));
+    // the one host: a single upsert on MySQL, a lookup and a write on SQLite,
+    // and one statement more on PostgreSQL.
+    $many = $this->queries(static fn () => $recorder->destruct());
+    $this->assertLessThanOrEqual(4, $many);
     $this->assertSame(200, $recorder->getActivity()['http_blocked'][0]['count']);
+
+    // One more call costs no fewer queries: writes grow with the number of
+    // distinct items, never with the number of calls.
+    try {
+      $client->request('GET', 'https://erp.example.com/');
+    }
+    catch (\Throwable) {
+      // Blocked, as expected.
+    }
+    $one = $this->queries(static fn () => $recorder->destruct());
+    $this->assertLessThanOrEqual($one, $many);
+    $this->assertSame(201, $recorder->getActivity()['http_blocked'][0]['count']);
   }
 
 }

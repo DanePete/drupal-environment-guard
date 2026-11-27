@@ -241,7 +241,8 @@ final class HostMatcher {
     if ($last > 256 ** (4 - count($values)) - 1) {
       return NULL;
     }
-    return long2ip($address + (int) $last);
+    // long2ip() is typed string|false before PHP 8.4.
+    return long2ip($address + (int) $last) ?: NULL;
   }
 
   /**
