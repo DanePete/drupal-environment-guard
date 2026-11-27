@@ -112,12 +112,9 @@ further information, see
 [Installing Drupal Modules](https://www.drupal.org/docs/extending-drupal/installing-drupal-modules).
 
 ```bash
-composer require 'drupal/environment_guard:^1.0@beta'
+composer require drupal/environment_guard
 drush en environment_guard
 ```
-
-While only beta releases exist, Composer needs the `@beta` flag shown above;
-from 1.0.0 on, `composer require drupal/environment_guard` is enough.
 
 **Declare production before you enable the module there** unless your host
 is detected automatically (see below). An undeclared environment gets the

@@ -28,6 +28,27 @@ abstract class EnvironmentGuardBrowserTestBase extends BrowserTestBase {
 
   /**
    * {@inheritdoc}
+   *
+   * Declares the environment before the site is installed. Setting up loads
+   * the front page through the test browser, whose HTTP client runs in this
+   * process with this site's outbound guard; without a declared environment
+   * the guard judges the test runner's own surroundings, and on drupal.org CI
+   * that is an unknown environment, which refuses the request.
+   */
+  protected function prepareSettings(): void {
+    parent::prepareSettings();
+    $this->writeSettings([
+      'settings' => [
+        'environment_guard' => (object) [
+          'value' => ['environment' => 'dev', 'type' => 'development', 'force' => TRUE],
+          'required' => TRUE,
+        ],
+      ],
+    ]);
+  }
+
+  /**
+   * {@inheritdoc}
    */
   protected function setUp(): void {
     parent::setUp();
@@ -45,14 +66,18 @@ abstract class EnvironmentGuardBrowserTestBase extends BrowserTestBase {
    *   The settings; "force" is added.
    */
   protected function setSiteEnvironment(array $guard): void {
+    $value = $guard + ['force' => TRUE];
     $this->writeSettings([
       'settings' => [
         'environment_guard' => (object) [
-          'value' => $guard + ['force' => TRUE],
+          'value' => $value,
           'required' => TRUE,
         ],
       ],
     ]);
+    // Only the site reads this: the test runner, whose HTTP client is the
+    // test browser's, keeps the development environment prepareSettings()
+    // gave it, so a test can lock the site down and still browse it.
   }
 
   /**
