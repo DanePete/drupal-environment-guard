@@ -1,0 +1,45 @@
+################
+# GitLabCI template for Drupal projects.
+#
+# This template is designed to give any Contrib maintainer everything they need to test, without requiring modification.
+# It is also designed to keep up to date with Core Development automatically through the use of include files that can be centrally maintained.
+# As long as you include the project, ref and three files below, any future updates added by the Drupal Association will be used in your
+# pipelines automatically. However, you can modify this template if you have additional needs for your project.
+# The full documentation is on https://project.pages.drupalcode.org/gitlab_templates/
+################
+
+# For information on alternative values for 'ref' see https://project.pages.drupalcode.org/gitlab_templates/info/templates-version/
+# To test a Drupal 7 project, change the first include filename from .main.yml to .main-d7.yml
+include:
+  - project: $_GITLAB_TEMPLATES_REPO
+    ref: $_GITLAB_TEMPLATES_REF
+    file:
+      - '/includes/include.drupalci.main.yml'
+      - '/includes/include.drupalci.variables.yml'
+      - '/includes/include.drupalci.workflows.yml'
+
+################
+# Pipeline configuration variables are defined with default values and descriptions in the file
+# https://git.drupalcode.org/project/gitlab_templates/-/blob/main/includes/include.drupalci.variables.yml
+################
+variables:
+  OPT_IN_TEST_NEXT_MAJOR: '1'
+  OPT_IN_TEST_PREVIOUS_MINOR: '1'
+  OPT_IN_TEST_MAX_PHP: '1'
+  # The mail integrations are tested when installed; none declares Drupal 12
+  # support yet, so let Composer install them on the next major. Their tests
+  # skip themselves when a module does not support the running core.
+  _LENIENT_ALLOW_LIST: 'mailsystem,symfony_mailer,symfony_mailer_lite'
+
+# The module keeps its own table and writes it with merge queries using an
+# expression, so the current-major tests also run on PostgreSQL and SQLite,
+# not only the default MySQL.
+phpunit:
+  parallel:
+    matrix:
+      - _TARGET_DB_TYPE: '$MYSQL_PERCONA_MARIADB'
+        _TARGET_DB_VERSION: '$CORE_MYSQL_TEST_DEFAULT'
+      - _TARGET_DB_TYPE: '$POSTGRESQL'
+        _TARGET_DB_VERSION: '$CORE_PGSQL_MAX'
+      - _TARGET_DB_TYPE: '$SQLITE'
+        _TARGET_DB_VERSION: '$CORE_SQLITE_MAX'

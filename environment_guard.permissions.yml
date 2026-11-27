@@ -1,0 +1,9 @@
+administer environment guard:
+  title: 'Administer Environment Guard'
+  description: 'Change what copies of this site do with mail, outbound HTTP, cron jobs and queues, payment gateways and webhooks. Loosening the policy lets a copy contact real customers and production systems.'
+  restrict access: true
+
+view environment guard report:
+  title: 'View the Environment Guard report'
+  description: 'See the detected environment, the policy in force, what was blocked, and which configuration objects hold credentials.'
+  restrict access: true

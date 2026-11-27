@@ -1,0 +1,185 @@
+parameters:
+  # Set to TRUE by EnvironmentGuardServiceProvider when core's cron service
+  # receives the filtering module handler.
+  environment_guard.cron_guard_attached: false
+
+services:
+  _defaults:
+    autowire: true
+
+  logger.channel.environment_guard:
+    parent: logger.channel_base
+    arguments: ['environment_guard']
+
+  # Environment detection. Detectors read the process environment only.
+  environment_guard.variables:
+    class: Drupal\environment_guard\Environment\EnvironmentVariables
+  Drupal\environment_guard\Environment\EnvironmentVariablesInterface: '@environment_guard.variables'
+
+  environment_guard.detector.environment_guard_variable:
+    class: Drupal\environment_guard\Environment\Detector\EnvironmentGuardVariableDetector
+    tags:
+      - { name: environment_guard.detector, priority: 310 }
+  environment_guard.detector.variable:
+    class: Drupal\environment_guard\Environment\Detector\CustomVariableDetector
+    tags:
+      - { name: environment_guard.detector, priority: 300 }
+  environment_guard.detector.ddev:
+    class: Drupal\environment_guard\Environment\Detector\DdevDetector
+    tags:
+      - { name: environment_guard.detector, priority: 200 }
+  environment_guard.detector.lando:
+    class: Drupal\environment_guard\Environment\Detector\LandoDetector
+    tags:
+      - { name: environment_guard.detector, priority: 190 }
+  environment_guard.detector.tugboat:
+    class: Drupal\environment_guard\Environment\Detector\TugboatDetector
+    tags:
+      - { name: environment_guard.detector, priority: 150 }
+  environment_guard.detector.pantheon:
+    class: Drupal\environment_guard\Environment\Detector\PantheonDetector
+    tags:
+      - { name: environment_guard.detector, priority: 100 }
+  environment_guard.detector.acquia:
+    class: Drupal\environment_guard\Environment\Detector\AcquiaDetector
+    tags:
+      - { name: environment_guard.detector, priority: 90 }
+  environment_guard.detector.platformsh:
+    class: Drupal\environment_guard\Environment\Detector\PlatformShDetector
+    tags:
+      - { name: environment_guard.detector, priority: 80 }
+  environment_guard.detector.lagoon:
+    class: Drupal\environment_guard\Environment\Detector\LagoonDetector
+    tags:
+      - { name: environment_guard.detector, priority: 70 }
+
+  environment_guard.environment_resolver:
+    class: Drupal\environment_guard\Environment\EnvironmentResolver
+    # The logger is a closure: the resolver is built with the config factory
+    # (the payment override needs it), and a logger such as syslog needs the
+    # config factory.
+    arguments: [!tagged_iterator environment_guard.detector, !service_closure '@logger.channel.environment_guard']
+  Drupal\environment_guard\Environment\EnvironmentResolverInterface: '@environment_guard.environment_resolver'
+
+  environment_guard.policy_resolver:
+    class: Drupal\environment_guard\Policy\PolicyResolver
+  Drupal\environment_guard\Policy\PolicyResolverInterface: '@environment_guard.policy_resolver'
+
+  environment_guard.activity:
+    class: Drupal\environment_guard\Activity\ActivityRecorder
+    arguments:
+      $logger: '@logger.channel.environment_guard'
+    tags:
+      - { name: needs_destruction }
+  Drupal\environment_guard\Activity\ActivityRecorder: '@environment_guard.activity'
+
+  environment_guard.clone_marker:
+    class: Drupal\environment_guard\Marker\CloneMarker
+  Drupal\environment_guard\Marker\CloneMarker: '@environment_guard.clone_marker'
+
+  cache_context.environment_guard_environment:
+    class: Drupal\environment_guard\Cache\EnvironmentCacheContext
+    tags:
+      - { name: cache.context }
+
+  environment_guard.config_change_subscriber:
+    class: Drupal\environment_guard\EventSubscriber\ConfigChangeSubscriber
+    tags:
+      - { name: event_subscriber }
+
+  # Mail.
+  environment_guard.mail_guard:
+    class: Drupal\environment_guard\Mail\MailGuard
+  Drupal\environment_guard\Mail\MailGuard: '@environment_guard.mail_guard'
+  environment_guard.mailer_message_subscriber:
+    class: Drupal\environment_guard\EventSubscriber\MailerMessageSubscriber
+    tags:
+      - { name: event_subscriber }
+
+  # Outbound HTTP. The lowest priority is pushed last, which puts it nearest
+  # the transport.
+  environment_guard.http_middleware:
+    class: Drupal\environment_guard\Http\OutboundRequestGuard
+    tags:
+      - { name: http_client_middleware, priority: -1000 }
+
+  # Cron and queues.
+  environment_guard.cron_gate:
+    class: Drupal\environment_guard\Cron\CronGate
+  Drupal\environment_guard\Cron\CronGate: '@environment_guard.cron_gate'
+  environment_guard.cron_module_handler:
+    class: Drupal\environment_guard\Cron\CronModuleHandler
+    arguments:
+      $inner: '@module_handler'
+  environment_guard.queue_worker_manager:
+    class: Drupal\environment_guard\Cron\GuardedQueueWorkerManager
+    decorates: plugin.manager.queue_worker
+    arguments:
+      $inner: '@.inner'
+
+  environment_guard.advancedqueue_subscriber:
+    class: Drupal\environment_guard\EventSubscriber\AdvancedQueueGuardSubscriber
+    tags:
+      - { name: event_subscriber }
+
+  # Webhooks.
+  environment_guard.webhook_subscriber:
+    class: Drupal\environment_guard\EventSubscriber\WebhookGuardSubscriber
+    arguments:
+      $pageCacheKillSwitch: '@page_cache_kill_switch'
+    tags:
+      - { name: event_subscriber }
+
+  # The post-clone check.
+  environment_guard.credential_scan:
+    class: Drupal\environment_guard\Config\ConfigCredentialScan
+    arguments:
+      $storage: '@config.storage'
+      $cache: '@cache.default'
+    tags:
+      - { name: needs_destruction }
+  Drupal\environment_guard\Config\ConfigCredentialScan: '@environment_guard.credential_scan'
+
+  environment_guard.check.environment:
+    class: Drupal\environment_guard\Check\EnvironmentCheck
+    tags:
+      - { name: environment_guard.check, priority: 100 }
+  environment_guard.check.clone:
+    class: Drupal\environment_guard\Check\CloneCheck
+    tags:
+      - { name: environment_guard.check, priority: 90 }
+  environment_guard.check.queue:
+    class: Drupal\environment_guard\Check\QueueCheck
+    tags:
+      - { name: environment_guard.check, priority: 85 }
+  environment_guard.check.policy:
+    class: Drupal\environment_guard\Check\PolicyCheck
+    tags:
+      - { name: environment_guard.check, priority: 80 }
+  environment_guard.check.payment:
+    class: Drupal\environment_guard\Check\PaymentGatewayCheck
+    arguments:
+      $overrides: '@?environment_guard.payment_gateway_overrides'
+    tags:
+      - { name: environment_guard.check, priority: 70 }
+  environment_guard.check.credentials:
+    class: Drupal\environment_guard\Check\ConfigCredentialsCheck
+    tags:
+      - { name: environment_guard.check, priority: 60 }
+  environment_guard.check.integration:
+    class: Drupal\environment_guard\Check\IntegrationCheck
+    arguments:
+      $cronGuardAttached: '%environment_guard.cron_guard_attached%'
+    tags:
+      - { name: environment_guard.check, priority: 50 }
+  environment_guard.check.environment_indicator:
+    class: Drupal\environment_guard\Check\EnvironmentIndicatorCheck
+    tags:
+      - { name: environment_guard.check, priority: 40 }
+
+  environment_guard.check_runner:
+    class: Drupal\environment_guard\Check\CheckRunner
+    arguments:
+      - !tagged_iterator environment_guard.check
+      - '@logger.channel.environment_guard'
+  Drupal\environment_guard\Check\CheckRunner: '@environment_guard.check_runner'

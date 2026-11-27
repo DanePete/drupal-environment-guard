@@ -1,0 +1,11 @@
+environment_guard.settings:
+  title: 'Environment Guard'
+  description: 'Choose what copies of this site do with mail, outbound HTTP, cron, payments and webhooks.'
+  route_name: environment_guard.settings
+  parent: system.admin_config_development
+
+environment_guard.report:
+  title: 'Environment Guard'
+  description: 'The detected environment, the policy in force and the post-clone check.'
+  route_name: environment_guard.report
+  parent: system.admin_reports

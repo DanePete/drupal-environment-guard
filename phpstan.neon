@@ -1,0 +1,20 @@
+parameters:
+  level: 8
+  fileExtensions:
+    - php
+    - module
+    - inc
+    - install
+    - theme
+    - profile
+  reportUnmatchedIgnoredErrors: false
+  ignoreErrors:
+    # new static() is a best practice in Drupal, so we cannot fix that.
+    - identifier: new.static
+    # A decorator has no discovery of its own; the decorated manager caches.
+    - identifier: pluginManagerSetsCacheBackend.missingCacheBackend
+      path: src/Cron/GuardedQueueWorkerManager.php
+    # Drupal 12 types KernelTestBase::$container as nullable. It is always set
+    # once setUp() has run, which is when the tests use it.
+    - message: '#^Cannot call method [A-Za-z]+\(\) on Drupal\\Core\\DependencyInjection\\ContainerBuilder\|null\.$#'
+      path: tests/src/*

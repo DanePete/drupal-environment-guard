@@ -1,0 +1,6 @@
+name: 'Environment Guard'
+type: module
+description: 'Keeps copies of a production site from emailing customers, calling production systems, running live cron jobs, taking real payments or answering webhooks they do not own.'
+package: Development
+core_version_requirement: ^11.3 || ^12
+configure: environment_guard.settings

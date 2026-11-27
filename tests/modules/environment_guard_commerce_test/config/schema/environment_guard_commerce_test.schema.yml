@@ -1,0 +1,16 @@
+commerce_payment.commerce_payment_gateway.plugin.environment_guard_recording:
+  type: commerce_payment_gateway_configuration
+  mapping:
+    secret_key:
+      type: string
+      label: 'Secret key, or the ID of a Key module key'
+    credentials:
+      type: mapping
+      label: 'Credentials'
+      mapping:
+        client_secret:
+          type: string
+          label: 'Client secret'
+    transaction_type:
+      type: string
+      label: 'Transaction type'

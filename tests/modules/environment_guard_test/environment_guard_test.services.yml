@@ -1,0 +1,6 @@
+services:
+  # Replaces Guzzle's transport in tests that point http_handler_stack at it,
+  # so no request ever leaves the test.
+  environment_guard_test.mock_handler:
+    class: GuzzleHttp\Handler\MockHandler
+    public: true

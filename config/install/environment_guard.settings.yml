@@ -1,0 +1,64 @@
+policies:
+  staging:
+    mail:
+      mode: block
+      reroute_to: {  }
+      allowed_recipients: {  }
+      subject_prefix: '[staging] '
+    http:
+      mode: denylist
+      allowed_hosts: {  }
+      denied_hosts: {  }
+    cron:
+      disabled_modules: {  }
+      disabled_queues: {  }
+      quarantine_after_clone: true
+    payment:
+      mode: test
+      disable_live_credentials: true
+    webhooks:
+      refused_routes:
+        - commerce_payment.notify
+      status_code: 403
+  development:
+    mail:
+      mode: block
+      reroute_to: {  }
+      allowed_recipients: {  }
+      subject_prefix: '[development] '
+    http:
+      mode: denylist
+      allowed_hosts: {  }
+      denied_hosts: {  }
+    cron:
+      disabled_modules: {  }
+      disabled_queues: {  }
+      quarantine_after_clone: true
+    payment:
+      mode: test
+      disable_live_credentials: true
+    webhooks:
+      refused_routes:
+        - commerce_payment.notify
+      status_code: 403
+  local:
+    mail:
+      mode: block
+      reroute_to: {  }
+      allowed_recipients: {  }
+      subject_prefix: '[local] '
+    http:
+      mode: denylist
+      allowed_hosts: {  }
+      denied_hosts: {  }
+    cron:
+      disabled_modules: {  }
+      disabled_queues: {  }
+      quarantine_after_clone: true
+    payment:
+      mode: test
+      disable_live_credentials: true
+    webhooks:
+      refused_routes:
+        - commerce_payment.notify
+      status_code: 403

@@ -1,0 +1,90 @@
+<?php
+
+/**
+ * @file
+ * Install, update and uninstall functions for Environment Guard.
+ *
+ * These hooks stay procedural: core only supports hook_schema(),
+ * hook_install() and hook_uninstall() as functions.
+ */
+
+declare(strict_types=1);
+
+use Drupal\Core\Cache\Cache;
+use Drupal\environment_guard\Config\ConfigCredentialScan;
+use Drupal\environment_guard\Marker\CloneMarker;
+
+/**
+ * Implements hook_schema().
+ *
+ * @phpstan-return array<string, array<string, mixed>>
+ */
+function environment_guard_schema(): array {
+  $schema['environment_guard_activity'] = [
+    'description' => 'Counts of what Environment Guard blocked, rerouted, skipped or refused. Holds no personal data.',
+    'fields' => [
+      'category' => [
+        'description' => 'What kind of enforcement, such as mail_blocked or http_blocked.',
+        'type' => 'varchar_ascii',
+        'length' => 32,
+        'not null' => TRUE,
+        'default' => '',
+      ],
+      'item' => [
+        'description' => 'What was affected: a mail ID, host, module, queue or route name.',
+        'type' => 'varchar',
+        'length' => 255,
+        'not null' => TRUE,
+        'default' => '',
+      ],
+      'hits' => [
+        'description' => 'How many times.',
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'size' => 'big',
+        'not null' => TRUE,
+        'default' => 0,
+      ],
+      'last_seen' => [
+        'description' => 'Unix timestamp of the latest one.',
+        'type' => 'int',
+        'not null' => TRUE,
+        'default' => 0,
+      ],
+    ],
+    'primary key' => ['category', 'item'],
+  ];
+  return $schema;
+}
+
+/**
+ * Implements hook_install().
+ */
+function environment_guard_install(bool $is_syncing): void {
+  // Record where this database lives now, so a later clone is noticed.
+  \Drupal::service('environment_guard.clone_marker')->update();
+
+  if ($is_syncing) {
+    return;
+  }
+  $detection = \Drupal::service('environment_guard.environment_resolver')->getDetection();
+  if ($detection->isLockdown()) {
+    \Drupal::messenger()->addWarning(t("Environment Guard could not identify this environment, so its lockdown policy is in force: mail is blocked, outbound requests through Drupal's HTTP client are refused, cron jobs and queues outside core are suspended and payment gateways are disabled with blank credentials. Declare the environment in settings.php, for example <code>@code</code> on production.", [
+      '@code' => "\$settings['environment_guard']['environment'] = 'live';",
+    ]));
+  }
+  else {
+    \Drupal::messenger()->addStatus(t('Environment Guard identified this as the @type environment %name.', [
+      '@type' => $detection->environment->type->label(),
+      '%name' => $detection->environment->name,
+    ]));
+  }
+}
+
+/**
+ * Implements hook_uninstall().
+ */
+function environment_guard_uninstall(bool $is_syncing): void {
+  \Drupal::keyValue(CloneMarker::COLLECTION)->deleteAll();
+  Cache::invalidateTags([ConfigCredentialScan::CACHE_TAG]);
+}

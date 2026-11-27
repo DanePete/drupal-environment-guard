@@ -1,0 +1,32 @@
+environment_guard_test.credentials:
+  type: config_object
+  label: 'Made-up credentials for tests'
+  mapping:
+    api_key:
+      type: string
+      label: 'API key'
+    nested:
+      type: mapping
+      label: 'Nested'
+      mapping:
+        token:
+          type: string
+          label: 'Token'
+
+environment_guard_test.bulk.*:
+  type: config_object
+  label: 'Bulk configuration for scale tests'
+  mapping:
+    label:
+      type: string
+      label: 'Label'
+    settings:
+      type: mapping
+      label: 'Settings'
+      mapping:
+        endpoint:
+          type: string
+          label: 'Endpoint'
+        token:
+          type: string
+          label: 'Token'

@@ -1,0 +1,85 @@
+/**
+ * @file
+ * Environment Guard report and settings.
+ *
+ * Severity is always written out as a word; color and the border only
+ * reinforce it.
+ */
+
+.environment-guard-summary {
+  margin-block-end: 1.5rem;
+}
+
+.environment-guard-summary__table th {
+  width: 40%;
+  max-width: 12rem;
+}
+
+/* Long names and variable names wrap on narrow screens. */
+.environment-guard-summary__table td {
+  overflow-wrap: anywhere;
+}
+
+.environment-guard-summary__links ul,
+.environment-guard-summary__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Wide tables scroll inside their own region instead of the page. */
+.environment-guard-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.environment-guard-scroll:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.environment-guard-severity {
+  display: inline-block;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.environment-guard-severity--ok {
+  color: #1d6b37;
+  background-color: #e8f5ec;
+}
+
+.environment-guard-severity--info {
+  color: #1f4f8a;
+  background-color: #eaf1fa;
+}
+
+.environment-guard-severity--warning {
+  color: #6b4a00;
+  background-color: #fdf4dc;
+}
+
+.environment-guard-severity--error {
+  color: #8c1c13;
+  background-color: #fbe9e7;
+}
+
+.environment-guard-finding__description {
+  margin-block-start: 0.25rem;
+  color: inherit;
+  font-size: 0.875em;
+}
+
+@media (forced-colors: active) {
+  .environment-guard-severity {
+    color: CanvasText;
+    border-color: CanvasText;
+    background-color: Canvas;
+  }
+}

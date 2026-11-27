@@ -1,0 +1,4 @@
+admin:
+  css:
+    theme:
+      css/environment-guard.admin.css: {}

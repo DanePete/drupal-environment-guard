@@ -1,0 +1,46 @@
+{
+    "name": "drupal/environment_guard",
+    "type": "drupal-module",
+    "description": "Per-environment safety policy for copies of a production site: reroutes or blocks mail, blocks production-only outbound hosts, holds cron jobs and queues, keeps payment gateways off live providers and refuses webhooks. The environment is read from the runtime, never from the database.",
+    "keywords": [
+        "Drupal",
+        "environment",
+        "staging",
+        "mail",
+        "cron",
+        "safety"
+    ],
+    "homepage": "https://www.drupal.org/project/environment_guard",
+    "license": "GPL-2.0-or-later",
+    "authors": [
+        {
+            "name": "Dane Petersen",
+            "homepage": "https://www.drupal.org/u/deadnorth",
+            "role": "Maintainer"
+        }
+    ],
+    "support": {
+        "issues": "https://www.drupal.org/project/issues/environment_guard",
+        "source": "https://git.drupalcode.org/project/environment_guard"
+    },
+    "require": {
+        "php": ">=8.3",
+        "drupal/core": "^11.3 || ^12"
+    },
+    "require-dev": {
+        "drupal/commerce": "^3.0 || ^4.0",
+        "drupal/key": "^1.23",
+        "drupal/mailsystem": "^4.5",
+        "drupal/symfony_mailer": "^2.0",
+        "drupal/symfony_mailer_lite": "^2.0"
+    },
+    "suggest": {
+        "drupal/commerce": "Payment gateways are forced into test mode, or disabled, outside production.",
+        "drupal/environment_indicator": "Shows the environment in the toolbar; Environment Guard checks that both agree.",
+        "drupal/key": "Compatible: payment credentials that Key supplies, by override or by reference, are judged and blanked like stored ones.",
+        "drupal/mailsystem": "Compatible: mail is guarded before mailsystem picks a sender.",
+        "drupal/reroute_email": "Compatible: Environment Guard runs after it and keeps its record of the original recipients.",
+        "drupal/symfony_mailer": "Compatible with 2.x (Drupal Symfony Mailer Plus): native and overridden mail is guarded through Symfony Mailer's message event.",
+        "drupal/symfony_mailer_lite": "Compatible: its mail passes hook_mail_alter() like core mail."
+    }
+}

@@ -1,0 +1,8 @@
+name: 'Environment Guard Commerce test'
+type: module
+description: 'Payment gateway plugins: one whose modes are not named test and live, and one that records every call it makes to its provider.'
+package: Testing
+core_version_requirement: ^11.3 || ^12
+hidden: true
+dependencies:
+  - commerce:commerce_payment

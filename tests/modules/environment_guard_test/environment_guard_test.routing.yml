@@ -1,0 +1,17 @@
+environment_guard_test.webhook:
+  path: '/environment-guard-test/webhook'
+  defaults:
+    _controller: '\Drupal\environment_guard_test\Controller\WebhookController::receive'
+  methods: [GET, POST]
+  requirements:
+    # Stands in for a provider's webhook endpoint, which is public by nature:
+    # the sender is not a Drupal user.
+    _access: 'TRUE'
+
+environment_guard_test.page:
+  path: '/environment-guard-test/page'
+  defaults:
+    _controller: '\Drupal\environment_guard_test\Controller\WebhookController::page'
+  requirements:
+    # A public page used to prove unrelated routes are untouched.
+    _access: 'TRUE'

@@ -1,0 +1,31 @@
+environment_guard.report:
+  path: '/admin/reports/environment-guard'
+  defaults:
+    _controller: '\Drupal\environment_guard\Controller\ReportController::report'
+    _title: 'Environment Guard'
+  requirements:
+    _permission: 'view environment guard report'
+
+environment_guard.settings:
+  path: '/admin/config/development/environment-guard'
+  defaults:
+    _form: '\Drupal\environment_guard\Form\SettingsForm'
+    _title: 'Environment Guard'
+  requirements:
+    _permission: 'administer environment guard'
+
+environment_guard.activity_reset:
+  path: '/admin/reports/environment-guard/reset-activity'
+  defaults:
+    _form: '\Drupal\environment_guard\Form\ActivityResetForm'
+    _title: 'Reset Environment Guard activity'
+  requirements:
+    _permission: 'administer environment guard'
+
+environment_guard.acknowledge:
+  path: '/admin/reports/environment-guard/acknowledge'
+  defaults:
+    _form: '\Drupal\environment_guard\Form\AcknowledgeForm'
+    _title: 'Acknowledge the database move'
+  requirements:
+    _permission: 'administer environment guard'

@@ -1,0 +1,8 @@
+name: 'Environment Guard test'
+type: module
+description: 'Mail, cron, a queue, a webhook route and credential configuration for Environment Guard tests.'
+package: Testing
+core_version_requirement: ^11.3 || ^12
+hidden: true
+dependencies:
+  - environment_guard:environment_guard

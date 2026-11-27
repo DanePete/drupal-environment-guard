@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ruleset name="environment_guard">
+  <description>PHP CodeSniffer configuration for Environment Guard.</description>
+
+  <arg name="extensions" value="engine,inc,info,install,module,php,profile,test,theme,txt,md,yml"/>
+
+  <rule ref="Drupal"/>
+  <rule ref="DrupalPractice"/>
+</ruleset>
