@@ -7,6 +7,7 @@ namespace Drupal\environment_guard\Check;
 use Drupal\Core\Site\Settings;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\environment_guard\Cron\CronGate;
 use Drupal\environment_guard\Environment\Detection;
 use Drupal\environment_guard\Environment\EnvironmentResolverInterface;
 use Drupal\environment_guard\Environment\EnvironmentType;
@@ -41,11 +42,14 @@ final class EnvironmentCheck implements CheckInterface {
    *
    * @param \Drupal\environment_guard\Environment\EnvironmentResolverInterface $environmentResolver
    *   The environment resolver.
+   * @param \Drupal\environment_guard\Cron\CronGate $cronGate
+   *   The cron gate, which says whether the lockdown reaches cron jobs.
    * @param string $sapi
    *   The PHP interface the check runs under; "cli" for Drush.
    */
   public function __construct(
     protected EnvironmentResolverInterface $environmentResolver,
+    protected CronGate $cronGate,
     protected string $sapi = PHP_SAPI,
   ) {}
 
@@ -78,16 +82,23 @@ final class EnvironmentCheck implements CheckInterface {
       '%variable' => $environment->variable,
     ];
     if ($detection->isLockdown()) {
+      // Say only what the lockdown stops here. Where cron jobs do not pass
+      // through the gate (a replaced cron service, Ultimate Cron), it stops
+      // the queues and not the cron jobs.
+      $filtered = $this->cronGate->filtersCronJobs();
+      $code = ['@code' => "\$settings['environment_guard']['environment'] = 'live';"];
       $findings[] = new Finding('environment.lockdown', Severity::Error,
         $this->t('The environment could not be determined, so the lockdown policy is in force'),
-        $this->t("All mail is blocked, outbound requests through Drupal's HTTP client are refused, cron jobs and queues outside core are suspended, payment gateways are disabled with blank credentials and webhooks are refused. Declare the environment in settings.php, for example <code>@code</code> on production.", [
-          '@code' => "\$settings['environment_guard']['environment'] = 'live';",
-        ]),
+        $filtered
+          ? $this->t("All mail is blocked, outbound requests through Drupal's HTTP client are refused, cron jobs and queues outside core are suspended, payment gateways are disabled with blank credentials and webhooks are refused. Declare the environment in settings.php, for example <code>@code</code> on production.", $code)
+          : $this->t("All mail is blocked, outbound requests through Drupal's HTTP client are refused, queues outside core are suspended, payment gateways are disabled with blank credentials and webhooks are refused. Cron jobs still run, because the cron runner on this site cannot be filtered. Declare the environment in settings.php, for example <code>@code</code> on production.", $code),
       );
       if ($this->sapi === 'cli') {
         $findings[] = new Finding('environment.cli_unidentified', Severity::Error,
           $this->t('The command line cannot tell which environment this is'),
-          $this->t('Drush, and cron run from a crontab, see only the environment of the shell that starts them. Variables set in the PHP-FPM pool, nginx (fastcgi_param) or Apache (SetEnv) reach web requests only, so on production the command line runs in lockdown: its cron jobs, queues and mail are held. Declare the environment in settings.php, which every process reads, or set the variable for the command line too (the shell profile, the crontab, or the container environment).'),
+          $filtered
+            ? $this->t('Drush, and cron run from a crontab, see only the environment of the shell that starts them. Variables set in the PHP-FPM pool, nginx (fastcgi_param) or Apache (SetEnv) reach web requests only, so on production the command line runs in lockdown: its cron jobs, queues and mail are held. Declare the environment in settings.php, which every process reads, or set the variable for the command line too (the shell profile, the crontab, or the container environment).')
+            : $this->t('Drush, and cron run from a crontab, see only the environment of the shell that starts them. Variables set in the PHP-FPM pool, nginx (fastcgi_param) or Apache (SetEnv) reach web requests only, so on production the command line runs in lockdown: its queues and mail are held. Declare the environment in settings.php, which every process reads, or set the variable for the command line too (the shell profile, the crontab, or the container environment).'),
         );
       }
     }

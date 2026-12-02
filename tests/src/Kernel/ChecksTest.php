@@ -65,6 +65,19 @@ final class ChecksTest extends EnvironmentGuardKernelTestBase {
     $this->assertStringContainsString("\$settings['environment_guard']['environment'] = 'live';", $findings['environment.lockdown']['description']);
     $this->assertStringContainsString('Lockdown policy', $findings['policy.summary']['title']);
     $this->assertSame('info', $findings['http.allowlist_empty']['severity'], 'An empty allowlist is expected under lockdown.');
+
+    // With core's cron service in place, cron jobs are suspended as well,
+    // and both the finding and the install message say so.
+    $this->assertStringContainsString('cron jobs and queues outside core are suspended', $findings['environment.lockdown']['description']);
+    $this->assertStringContainsString('its cron jobs, queues and mail are held', $findings['environment.cli_unidentified']['description']);
+    $this->container->get('module_handler')->loadInclude('environment_guard', 'install');
+    $messenger = $this->container->get('messenger');
+    $messenger->deleteAll();
+    environment_guard_install(FALSE);
+    $warnings = array_map('strval', $messenger->messagesByType('warning'));
+    $this->assertCount(1, $warnings);
+    $this->assertStringContainsString('cron jobs and queues outside core are suspended and payment gateways are disabled', $warnings[0]);
+    $this->assertStringNotContainsString('cannot be filtered', $warnings[0]);
   }
 
   /**
@@ -141,7 +154,7 @@ final class ChecksTest extends EnvironmentGuardKernelTestBase {
     $this->assertStringContainsString('PHP-FPM pool', $finding['description']);
 
     // The web server's view of the same environment has no such finding.
-    $check = new EnvironmentCheck($this->container->get('environment_guard.environment_resolver'), 'fpm-fcgi');
+    $check = new EnvironmentCheck($this->container->get('environment_guard.environment_resolver'), $this->container->get('environment_guard.cron_gate'), 'fpm-fcgi');
     $ids = array_map(static fn (Finding $f): string => $f->id, $check->run());
     $this->assertContains('environment.lockdown', $ids);
     $this->assertNotContains('environment.cli_unidentified', $ids);
@@ -199,6 +212,66 @@ final class ChecksTest extends EnvironmentGuardKernelTestBase {
     $this->assertStringContainsString('mail rerouted to 2 addresses', $findings['policy.summary']['title']);
     $this->assertStringContainsString('cron jobs of acme_erp skipped; queues acme_* suspended', $findings['policy.summary']['title']);
 
+  }
+
+  /**
+   * A host pattern the guard cannot use is reported, not passed over.
+   *
+   * The settings form refuses such a pattern, but settings.php, an edited
+   * export or drush config:set can put one in. A refused host written as a
+   * URL or with a port matches nothing, so the system it names can be
+   * called while the report counts it among the refused patterns.
+   */
+  public function testUnusableHostPatterns(): void {
+    $GLOBALS['config']['environment_guard.settings']['policies']['development']['http'] = [
+      'mode' => 'denylist',
+      'allowed_hosts' => [],
+      'denied_hosts' => ['https://erp.example.com/api', 'crm.example.com', 'pay.example.com:8443'],
+    ];
+    $findings = $this->findings();
+    $policy = $this->container->get('environment_guard.policy_resolver')->getActivePolicy();
+    $this->assertNotNull($policy);
+    $this->assertTrue($policy->http->allows('erp.example.com'), 'The host the first pattern names is not refused.');
+    $this->assertFalse($policy->http->allows('crm.example.com'));
+    $this->assertArrayHasKey('http.denied_hosts_unusable', $findings);
+    $this->assertSame('error', $findings['http.denied_hosts_unusable']['severity']);
+    $this->assertStringContainsString('2 refused host patterns', $findings['http.denied_hosts_unusable']['title']);
+    $this->assertStringContainsString('https://erp.example.com/api', $findings['http.denied_hosts_unusable']['description']);
+    $this->assertStringContainsString('pay.example.com:8443', $findings['http.denied_hosts_unusable']['description']);
+    $this->assertStringContainsString('1 outbound host pattern refused', $findings['policy.summary']['title'], 'Only the pattern in force is counted.');
+    $this->assertArrayNotHasKey('http.allowed_hosts_unusable', $findings);
+
+    // A lone unusable pattern: nothing is refused at all.
+    $GLOBALS['config']['environment_guard.settings']['policies']['development']['http']['denied_hosts'] = ['https://erp.example.com/api'];
+    $findings = $this->findings();
+    $this->assertSame('error', $findings['http.denied_hosts_unusable']['severity']);
+    $this->assertSame('warning', $findings['http.denylist_empty']['severity']);
+
+    // An allowed host the guard cannot use is refused like any other host:
+    // the safe direction, and worth a warning because a call will fail.
+    $GLOBALS['config']['environment_guard.settings']['policies']['development']['http'] = [
+      'mode' => 'allowlist',
+      'allowed_hosts' => ['api.example.test', 'http://search.example.test:8983'],
+      'denied_hosts' => [],
+    ];
+    $findings = $this->findings();
+    $this->assertSame('warning', $findings['http.allowed_hosts_unusable']['severity']);
+    $this->assertStringContainsString('http://search.example.test:8983', $findings['http.allowed_hosts_unusable']['description']);
+    $this->assertStringContainsString('only 1 outbound host pattern allowed', $findings['policy.summary']['title']);
+    $this->assertArrayNotHasKey('http.denied_hosts_unusable', $findings);
+
+    // With filtering switched off, or on production, there is nothing to say.
+    $GLOBALS['config']['environment_guard.settings']['policies']['development']['http']['mode'] = 'allow';
+    $findings = $this->findings();
+    $this->assertArrayNotHasKey('http.allowed_hosts_unusable', $findings);
+    $this->assertArrayNotHasKey('http.denied_hosts_unusable', $findings);
+    unset($GLOBALS['config']['environment_guard.settings']);
+
+    // The lockdown's own allowed hosts come from settings.php.
+    $this->setGuardSettings(['lockdown_allowed_hosts' => ['api.example.test', 'https://api.example.test/v2']]);
+    $findings = $this->findings();
+    $this->assertSame('warning', $findings['http.allowed_hosts_unusable']['severity']);
+    $this->assertStringContainsString('lockdown_allowed_hosts', $findings['http.allowed_hosts_unusable']['description']);
   }
 
   /**

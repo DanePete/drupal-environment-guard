@@ -12,6 +12,7 @@ use Drupal\environment_guard\Activity\ActivityRecorder;
 use Drupal\environment_guard\Check\CheckRunner;
 use Drupal\environment_guard\Check\Finding;
 use Drupal\environment_guard\Check\Severity;
+use Drupal\environment_guard\Cron\CronGate;
 use Drupal\environment_guard\Environment\Detection;
 use Drupal\environment_guard\Environment\EnvironmentResolverInterface;
 use Drupal\environment_guard\Marker\CloneMarker;
@@ -41,6 +42,8 @@ final class ReportController extends ControllerBase {
    *   The clone marker.
    * @param \Drupal\Core\Datetime\DateFormatterInterface $dateFormatter
    *   The date formatter.
+   * @param \Drupal\environment_guard\Cron\CronGate $cronGate
+   *   The cron gate, which says whether cron jobs can be skipped or held.
    */
   public function __construct(
     protected EnvironmentResolverInterface $environmentResolver,
@@ -49,6 +52,7 @@ final class ReportController extends ControllerBase {
     protected ActivityRecorder $activity,
     protected CloneMarker $marker,
     protected DateFormatterInterface $dateFormatter,
+    protected CronGate $cronGate,
   ) {}
 
   /**
@@ -241,14 +245,21 @@ final class ReportController extends ControllerBase {
     // An unacknowledged copy runs nothing outside core, whatever the policy
     // lists, so the table says that rather than what the policy alone does.
     $held = $cron->quarantineAfterClone && $this->marker->isUnacknowledged();
-    $always = array_values(array_diff($policy->mail->allowedRecipients->all(), $policy->mail->rerouteTo));
+    // Whether the policy means to stop cron jobs on a site where it cannot.
+    $unfiltered = !$this->cronGate->filtersCronJobs() && ($cron->exceptCore || $held || !$cron->disabledModules->isEmpty());
+    // Reroute addresses matter only while mail is rerouted; stored ones left
+    // over from an earlier setting are not shown as if they were in use.
+    $rerouting = $policy->mail->effectiveMode() === MailMode::Reroute;
+    $always = $rerouting
+      ? array_values(array_diff($policy->mail->allowedRecipients->all(), $policy->mail->rerouteTo))
+      : $policy->mail->allowedRecipients->all();
 
     $rows = [
       [
         $this->t('Mail'),
         $mail,
         $this->details([
-          (string) $this->t('Reroute to') => $policy->mail->rerouteTo,
+          (string) $this->t('Reroute to') => $rerouting ? $policy->mail->rerouteTo : [],
           (string) $this->t('Always delivered to') => $always,
         ]),
       ],
@@ -256,19 +267,24 @@ final class ReportController extends ControllerBase {
         $this->t('Outbound HTTP'),
         $http,
         $this->details([
-          (string) $this->t('Allowed') => $policy->http->mode === HttpMode::Allowlist ? $policy->http->allowedHosts : [],
-          (string) $this->t('Refused') => $policy->http->mode === HttpMode::Allow ? [] : $policy->http->deniedHosts,
+          // Without the patterns that match nothing; the check names those.
+          (string) $this->t('Allowed') => $policy->http->mode === HttpMode::Allowlist ? array_values(array_diff($policy->http->allowedHosts, $policy->http->allowed->unusable())) : [],
+          (string) $this->t('Refused') => $policy->http->mode === HttpMode::Allow ? [] : array_values(array_diff($policy->http->deniedHosts, $policy->http->denied->unusable())),
         ]),
       ],
       [
         $this->t('Cron jobs'),
         match (TRUE) {
+          // Nothing below can be acted on when cron jobs do not pass through
+          // the gate (a replaced cron service, Ultimate Cron); the queues'
+          // row still holds.
+          $unfiltered => $this->t('All run: the cron runner on this site cannot be filtered'),
           $cron->exceptCore => $this->t('Modules outside core skipped'),
           $held => $this->t('Modules outside core held until the database move is acknowledged'),
           $cron->disabledModules->isEmpty() => $this->t('All run'),
           default => $this->t('Listed modules skipped'),
         },
-        $this->details([(string) $this->t('Skipped') => $cron->exceptCore || $held ? [] : $cron->disabledModules->all()]),
+        $this->details([(string) $this->t('Skipped') => $cron->exceptCore || $held || $unfiltered ? [] : $cron->disabledModules->all()]),
       ],
       [
         $this->t('Queues'),

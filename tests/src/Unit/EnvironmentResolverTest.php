@@ -179,6 +179,52 @@ final class EnvironmentResolverTest extends UnitTestCase {
   }
 
   /**
+   * A forced name the fallback turns into production loses to a platform too.
+   *
+   * With the fallback set to "production", an unrecognized name is a
+   * production claim like "live" is. Force must not carry it past a hosting
+   * platform that says staging or development.
+   */
+  public function testForcedFallbackDoesNotOverruleHostingPlatforms(): void {
+    $settings = [
+      'environment' => 'blue',
+      'force' => TRUE,
+      'fallback' => 'production',
+      'variable' => 'ACME_ENV',
+    ];
+    $platforms = [
+      'Pantheon test' => ['PANTHEON_ENVIRONMENT' => 'test'],
+      'Pantheon Multidev' => ['PANTHEON_ENVIRONMENT' => 'pr-42'],
+      'Acquia non-production' => ['AH_SITE_ENVIRONMENT' => 'prod', 'AH_NON_PRODUCTION' => '1'],
+      'a variable' => ['ACME_ENV' => 'staging'],
+    ];
+    foreach ($platforms as $label => $variables) {
+      $detection = $this->resolve($variables, $settings);
+      $this->assertFalse($detection->environment->isProduction(), $label);
+      $this->assertContains($detection->environment->type, EnvironmentType::guarded(), $label);
+      $this->assertSame(Detection::REASON_OVERRULED, $detection->reason, $label);
+      $this->assertFalse($detection->fallbackApplied, $label);
+      $this->assertNotNull($detection->overruled, $label);
+      $this->assertSame('blue', $detection->overruled->name, $label);
+      $this->assertTrue($detection->overruled->isProduction(), $label . ': the report names the claim that lost.');
+    }
+
+    // Force still wins over a local tool, and the fallback still applies
+    // when nothing else answers.
+    $detection = $this->resolve(['IS_DDEV_PROJECT' => 'true'], $settings);
+    $this->assertTrue($detection->environment->isProduction());
+    $this->assertTrue($detection->fallbackApplied);
+    $this->assertNull($detection->overruled);
+    $detection = $this->resolve([], $settings);
+    $this->assertTrue($detection->environment->isProduction());
+    $this->assertTrue($detection->fallbackApplied);
+
+    // Without the fallback the same name stays the fail-safe.
+    $detection = $this->resolve(['PANTHEON_ENVIRONMENT' => 'test'], ['environment' => 'blue', 'force' => TRUE]);
+    $this->assertTrue($detection->isLockdown());
+  }
+
+  /**
    * A detector that throws is ignored, logged, and not taken as production.
    */
   public function testFailingDetector(): void {

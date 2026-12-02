@@ -62,9 +62,14 @@ final class CloneCheck implements CheckInterface {
   public function run(): array {
     $marker = $this->marker->getMarker();
     $environment = $this->environmentResolver->getEnvironment();
-    $advice = $this->cronGate->isQuarantined()
-      ? $this->t('Its caches, queued work and search index state came with it. Cron jobs and queues outside core are held until this is acknowledged. Rebuild caches (<code>drush cache:rebuild</code>), review or delete the queued items, and reindex search if its backend is separate per environment.')
-      : $this->t('Its caches, queued work and search index state came with it, and cron jobs and queues run as usual. Rebuild caches (<code>drush cache:rebuild</code>), check queued items before cron runs them, and reindex search if its backend is separate per environment.');
+    // Say only what is held here. On a site whose cron jobs do not pass
+    // through the gate (a replaced cron service, Ultimate Cron), the hold
+    // reaches the queues and nothing else.
+    $advice = match (TRUE) {
+      !$this->cronGate->isQuarantined() => $this->t('Its caches, queued work and search index state came with it, and cron jobs and queues run as usual. Rebuild caches (<code>drush cache:rebuild</code>), check queued items before cron runs them, and reindex search if its backend is separate per environment.'),
+      $this->cronGate->filtersCronJobs() => $this->t('Its caches, queued work and search index state came with it. Cron jobs and queues outside core are held until this is acknowledged. Rebuild caches (<code>drush cache:rebuild</code>), review or delete the queued items, and reindex search if its backend is separate per environment.'),
+      default => $this->t('Its caches, queued work and search index state came with it. Queues outside core are held until this is acknowledged; cron jobs are not, because the cron runner on this site cannot be filtered, so every cron job runs. Rebuild caches (<code>drush cache:rebuild</code>), review or delete the queued items, and reindex search if its backend is separate per environment.'),
+    };
 
     if ($marker !== NULL && $this->marker->isFromElsewhere()) {
       $type = EnvironmentType::tryFrom($marker['type']);

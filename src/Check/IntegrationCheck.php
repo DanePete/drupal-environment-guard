@@ -56,17 +56,26 @@ final class IntegrationCheck implements CheckInterface {
       return [];
     }
     $findings = [];
-    $cron_matters = !$policy->cron->disabledModules->isEmpty();
+    // Two things depend on filtering hook_cron(): the modules the policy
+    // lists, and the hold on everything outside core after a database copy,
+    // which is on unless the policy turns it off.
+    $listed = !$policy->cron->disabledModules->isEmpty();
+    $holds = $policy->cron->quarantineAfterClone;
     if (!$this->cronGuardAttached) {
-      $findings[] = new Finding('integration.cron_not_attached', $cron_matters ? Severity::Error : Severity::Info,
-        $this->t("Skipping cron jobs per module is not available: the cron service is not core's"),
-        $this->t('Another module replaced the cron service, so hook_cron() implementations cannot be filtered. Queue suspension still works.'),
+      $severity = match (TRUE) {
+        $listed => Severity::Error,
+        $holds => Severity::Warning,
+        default => Severity::Info,
+      };
+      $findings[] = new Finding('integration.cron_not_attached', $severity,
+        $this->t("Cron jobs cannot be skipped or held: the cron service is not core's"),
+        $this->t('Another module replaced the cron service, so hook_cron() implementations cannot be filtered: listed modules are not skipped, and cron jobs are not held after a database copy. Queue suspension still works.'),
       );
     }
     if ($this->moduleHandler->moduleExists('ultimate_cron')) {
-      $findings[] = new Finding('integration.ultimate_cron', $cron_matters ? Severity::Warning : Severity::Info,
+      $findings[] = new Finding('integration.ultimate_cron', $listed || $holds ? Severity::Warning : Severity::Info,
         $this->t('Ultimate Cron runs cron jobs itself'),
-        $this->t("Its jobs call each module's hook_cron() directly, so per-module skipping does not apply to them; disable those jobs in Ultimate Cron on this environment. Queue suspension still works."),
+        $this->t("Its jobs call each module's hook_cron() directly, so neither per-module skipping nor the hold after a database copy applies to them; disable those jobs in Ultimate Cron on this environment. Queue suspension still works."),
       );
     }
     if ($this->moduleHandler->moduleExists('symfony_mailer') && !$this->moduleHandler->moduleExists('mailer_transport')) {

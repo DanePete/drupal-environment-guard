@@ -81,16 +81,22 @@ final class EnvironmentIndicatorCheck implements CheckInterface {
 
   /**
    * Whether a label claims production, denies it, or says neither (NULL).
+   *
+   * "Pre-production", "Non-prod" and "Not live" contain a production word
+   * and name a copy. Read as production, they would raise a false warning on
+   * the copy they describe, and would agree with a copy that wrongly
+   * believes it is production. A label that names both ("Staging (copy of
+   * production)") says neither: guessing either way gives a wrong finding.
    */
   public static function claimsProduction(string $label): ?bool {
     $label = strtolower($label);
-    if (preg_match('/\b(prod|production|live)\b/', $label) === 1) {
-      return TRUE;
+    $rest = preg_replace('/\b(?:(?:pre|non)[\s_-]?|not\s+)(?:prod|production|live)\b/', ' ', $label, -1, $negated) ?? $label;
+    $production = preg_match('/\b(?:prod|production|live)\b/', $rest) === 1;
+    $copy = $negated > 0 || preg_match('/\b(?:dev|develop|development|test|testing|stage|staging|stg|qa|uat|local|preview|sandbox|multidev)\b/', $rest) === 1;
+    if ($production === $copy) {
+      return NULL;
     }
-    if (preg_match('/\b(dev|develop|development|test|testing|stage|staging|stg|qa|uat|local|preview|sandbox|multidev)\b/', $label) === 1) {
-      return FALSE;
-    }
-    return NULL;
+    return $production;
   }
 
 }

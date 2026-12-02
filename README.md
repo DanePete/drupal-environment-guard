@@ -202,7 +202,8 @@ If production really does run inside a container that also sets a local
 tool's variable, add `$settings['environment_guard']['force'] = TRUE;` next
 to the declaration. `force` wins only over local tools (any source that
 answers "local", such as DDEV or Lando), never over a hosting platform or a
-variable that says staging or development.
+variable that says staging or development. That includes a forced name
+that is production only because `fallback` is set to `production`.
 
 **Never put `force` in a settings.php shared by every environment**, as it
 is on Pantheon, Acquia and Platform.sh. Declare production only where it is
@@ -238,7 +239,11 @@ calls (`drush route --path=/the/path`) and add it.
 
 Host patterns: `api.example.com` (that host), `*.example.com` (any
 subdomain), `.example.com` (the domain and its subdomains), `192.0.2.10`,
-`10.0.0.0/8`, `fd00::/8`, or `*`.
+`10.0.0.0/8`, `fd00::/8`, or `*`. A pattern is a host, never a URL: no
+scheme, port or path. The form refuses anything else. One that arrives
+another way (settings.php, an edited export, `drush config:set`) matches
+nothing, and the check reports it: as a danger in the refused hosts, where
+it leaves a host open, and as a warning in the allowed hosts.
 
 ### Permissions
 
@@ -315,17 +320,23 @@ the runtime environment, and keeps only the policy table in configuration.
   and any `MailInterface` plugin. It reads every To, Cc and Bcc header in
   any letter case, as a string or a list, and once it changes a message it
   writes one canonical header of each; a value it cannot parse blocks the
-  message. A subscriber to Symfony Mailer's `MessageEvent` covers
+  message. An entry with an `@` outside its own address (in a display name,
+  in a comment or after the address) counts as one it cannot parse, because
+  senders split address lists in different ways and one of them could
+  deliver to what follows. A subscriber to Symfony Mailer's `MessageEvent`
+  covers
   transports built with Drupal's event dispatcher; it rewrites the envelope
   as well as the headers, or rejects the message. Neither trusts the
   `X-Environment-Guard` marker, which any module can set: the transport
   re-checks every message, so recipients added after the hook are caught.
-  Decisions are idempotent because reroute addresses always count as
-  allowed. Which one catches what:
+  Decisions are idempotent because, while mail is rerouted, the reroute
+  addresses count as allowed. In block mode they do not: only the
+  always-deliver list receives mail. Which one catches what:
 
   | Mail sent through                       | Guarded by                 |
   |-----------------------------------------|----------------------------|
   | Core (`php_mail`, `symfony_mailer`)     | `hook_mail_alter()`        |
+  | Core's Mailer module (Drupal 12)        | `MessageEvent`             |
   | Mail System, any sender plugin          | `hook_mail_alter()`        |
   | Symfony Mailer Lite                     | both (sendmail: the hook)  |
   | Mailer Plus 2.x, legacy, no override    | both                       |
@@ -507,8 +518,10 @@ settings.php or the Key module, so copies never hold it.
 *What outbound filtering does not cover*.
 
 **A cron job still runs.** Cron runners other than core's `cron` service,
-such as Ultimate Cron, call `hook_cron()` themselves; the check says so.
-Queue suspension still applies to them.
+such as Ultimate Cron, call `hook_cron()` themselves, so listed modules are
+not skipped and cron jobs are not held after a database copy; the check
+warns about it, and the report says that only the queues are held. Queue
+suspension still applies to them.
 
 **A rerouted message has no subject prefix.** The prefix is added only when
 mail is rerouted, not when recipients are merely removed.
@@ -517,7 +530,10 @@ mail is rerouted, not when recipients are merely removed.
 ## Known limitations
 
 - Outbound filtering covers Drupal's HTTP client only (see above).
-- Per-module cron skipping covers core's cron service only.
+- Skipping cron jobs per module, holding them after a database copy and
+  suspending them in lockdown covers core's cron service only. Where
+  another runner calls the cron jobs, the report and the check say that
+  only the queues are stopped.
 - Symfony Mailer 1.x native emails (not its legacy path) are not guarded:
   1.x transports do not dispatch the message event. Use 2.x, or block or
   reroute them in that module.

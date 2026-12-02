@@ -64,14 +64,32 @@ final class AddressList {
 
   /**
    * Returns the bare address of an entry, or NULL when it is not valid.
+   *
+   * An entry with an "@" outside the address that was read is not valid
+   * either. Senders split address lists in their own ways: core's php_mail
+   * and symfony_mailer plugins cut at every comma that is not inside a
+   * quoted field, others at every comma, a mail server by its own reading
+   * of the standard. What this class takes for a display name, a comment or
+   * a leftover after the address ('Staff <staff@example.com> "x,
+   * customer@example.net') is a recipient of its own to one of them. The
+   * rule is the "@" itself and not "something shaped like an address",
+   * because senders accept shapes such as "customer @ example.net" too. A
+   * display name may repeat the entry's own address.
    */
   public static function address(string $entry): ?string {
+    $entry = str_replace(["\r", "\n"], '', $entry);
     try {
-      return Address::create(str_replace(["\r", "\n"], '', $entry))->getAddress();
+      $address = Address::create($entry)->getAddress();
     }
     catch (\Throwable) {
       return NULL;
     }
+    $edge = '[\s<>"\'(),;:]';
+    $found = preg_match_all('/(?<=^|' . $edge . ')' . preg_quote($address, '/') . '(?=$|' . $edge . ')/i', $entry);
+    if ($found === FALSE || $found * substr_count($address, '@') !== substr_count($entry, '@')) {
+      return NULL;
+    }
+    return $address;
   }
 
 }

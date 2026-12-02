@@ -6,6 +6,7 @@ namespace Drupal\environment_guard\Check;
 
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\environment_guard\Cron\CronGate;
 use Drupal\environment_guard\Marker\CloneMarker;
 use Drupal\environment_guard\Policy\HttpMode;
 use Drupal\environment_guard\Policy\MailMode;
@@ -27,10 +28,13 @@ final class PolicyCheck implements CheckInterface {
    *   The policy resolver.
    * @param \Drupal\environment_guard\Marker\CloneMarker $marker
    *   The clone marker, which says whether work outside core is held.
+   * @param \Drupal\environment_guard\Cron\CronGate $cronGate
+   *   The cron gate, which says whether cron jobs can be skipped or held.
    */
   public function __construct(
     protected PolicyResolverInterface $policies,
     protected CloneMarker $marker,
+    protected CronGate $cronGate,
   ) {}
 
   /**
@@ -96,6 +100,26 @@ final class PolicyCheck implements CheckInterface {
           : $this->t("That includes update checks and anything else called through Drupal's HTTP client. Add the hosts this environment needs."),
       );
     }
+    if ($policy->http->mode !== HttpMode::Allow && ($unusable = $policy->http->denied->unusable())) {
+      // The settings form refuses these, so they came from settings.php, an
+      // edited export or drush config:set. Each names a system the policy
+      // meant to keep a copy away from, and matches nothing.
+      $findings[] = new Finding('http.denied_hosts_unusable', Severity::Error,
+        $this->formatPlural(count($unusable), '1 refused host pattern is not valid, so the host it names can still be called', '@count refused host patterns are not valid, so the hosts they name can still be called'),
+        $this->t('Not usable: %patterns. A pattern is a host name or IP address without a scheme, port or path, such as api.example.com, *.example.com or 10.0.0.0/8.', ['%patterns' => implode(', ', $unusable)]),
+      );
+    }
+    if ($policy->http->mode === HttpMode::Allowlist && ($unusable = $policy->http->allowed->unusable())) {
+      $findings[] = new Finding('http.allowed_hosts_unusable', Severity::Warning,
+        $this->formatPlural(count($unusable), '1 allowed host pattern is not valid, so the host it names is refused', '@count allowed host patterns are not valid, so the hosts they name are refused'),
+        $policy->lockdown
+          ? $this->t('Not usable: %patterns, from <code>@setting</code>. A pattern is a host name or IP address without a scheme, port or path, such as api.example.com.', [
+            '%patterns' => implode(', ', $unusable),
+            '@setting' => "\$settings['environment_guard']['lockdown_allowed_hosts']",
+          ])
+          : $this->t('Not usable: %patterns. A pattern is a host name or IP address without a scheme, port or path, such as api.example.com, *.example.com or 10.0.0.0/8.', ['%patterns' => implode(', ', $unusable)]),
+      );
+    }
 
     if ($policy->payment->mode === PaymentMode::Allow) {
       $findings[] = new Finding('payment.allowed', Severity::Warning,
@@ -117,26 +141,48 @@ final class PolicyCheck implements CheckInterface {
     };
     $http = match ($policy->http->mode) {
       HttpMode::Allow => $this->t('all outbound hosts allowed'),
-      HttpMode::Denylist => $this->formatPlural(count($policy->http->deniedHosts), '1 outbound host pattern refused', '@count outbound host patterns refused'),
-      HttpMode::Allowlist => $this->formatPlural(count($policy->http->allowedHosts), 'only 1 outbound host pattern allowed', 'only @count outbound host patterns allowed'),
+      // Counted without the patterns that match nothing, so the line does
+      // not credit the policy with a host it does not refuse or allow.
+      HttpMode::Denylist => $this->formatPlural(count($policy->http->deniedHosts) - count($policy->http->denied->unusable()), '1 outbound host pattern refused', '@count outbound host patterns refused'),
+      HttpMode::Allowlist => $this->formatPlural(count($policy->http->allowedHosts) - count($policy->http->allowed->unusable()), 'only 1 outbound host pattern allowed', 'only @count outbound host patterns allowed'),
     };
     $cron = [];
-    if ($policy->cron->exceptCore) {
-      $cron[] = $this->t('cron jobs and queues outside core suspended');
-    }
-    elseif ($policy->cron->quarantineAfterClone && $this->marker->isUnacknowledged()) {
-      $cron[] = $this->t('cron jobs and queues outside core held until the database move is acknowledged');
+    $held = $policy->cron->quarantineAfterClone && $this->marker->isUnacknowledged();
+    if ($this->cronGate->filtersCronJobs()) {
+      if ($policy->cron->exceptCore) {
+        $cron[] = $this->t('cron jobs and queues outside core suspended');
+      }
+      elseif ($held) {
+        $cron[] = $this->t('cron jobs and queues outside core held until the database move is acknowledged');
+      }
+      else {
+        if (!$policy->cron->disabledModules->isEmpty()) {
+          $cron[] = $this->t('cron jobs of @modules skipped', ['@modules' => implode(', ', $policy->cron->disabledModules->all())]);
+        }
+        if (!$policy->cron->disabledQueues->isEmpty()) {
+          $cron[] = $this->t('queues @queues suspended', ['@queues' => implode(', ', $policy->cron->disabledQueues->all())]);
+        }
+      }
     }
     else {
-      if (!$policy->cron->disabledModules->isEmpty()) {
-        $cron[] = $this->t('cron jobs of @modules skipped', ['@modules' => implode(', ', $policy->cron->disabledModules->all())]);
+      // The cron jobs do not pass through the gate (a replaced cron service,
+      // Ultimate Cron): only the queues are suspended or held, and the line
+      // says that cron jobs run wherever the policy meant to stop some.
+      if ($policy->cron->exceptCore) {
+        $cron[] = $this->t('queues outside core suspended');
       }
-      if (!$policy->cron->disabledQueues->isEmpty()) {
+      elseif ($held) {
+        $cron[] = $this->t('queues outside core held until the database move is acknowledged');
+      }
+      elseif (!$policy->cron->disabledQueues->isEmpty()) {
         $cron[] = $this->t('queues @queues suspended', ['@queues' => implode(', ', $policy->cron->disabledQueues->all())]);
       }
-      if (!$cron) {
-        $cron[] = $this->t('all cron jobs and queues run');
+      if ($policy->cron->exceptCore || $held || !$policy->cron->disabledModules->isEmpty()) {
+        $cron[] = $this->t('cron jobs run, because the cron runner on this site cannot be filtered');
       }
+    }
+    if (!$cron) {
+      $cron[] = $this->t('all cron jobs and queues run');
     }
     $payment = match ($policy->payment->mode) {
       PaymentMode::Allow => $this->t('payment gateways unchanged'),

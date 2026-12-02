@@ -150,4 +150,43 @@ final class CheckRunnerTest extends UnitTestCase {
     $this->assertNull(EnvironmentIndicatorCheck::claimsProduction('Productivity tools'), 'Whole words only.');
   }
 
+  /**
+   * A label that names a copy is not a production label.
+   *
+   * "Pre-production" and "Non-prod" contain a production word. Read as
+   * production, they raise a false warning on the copy they describe, and
+   * hide the one disagreement that matters: a copy that believes it is
+   * production while its label says otherwise.
+   */
+  public function testIndicatorLabelsForCopies(): void {
+    $copies = [
+      'Pre-production',
+      'Pre-prod',
+      'preprod',
+      'Pre production',
+      'Non-production',
+      'Non-prod',
+      'nonprod',
+      'Not production',
+      'Pre-live',
+      'UAT / pre-prod',
+    ];
+    foreach ($copies as $label) {
+      $this->assertFalse(EnvironmentIndicatorCheck::claimsProduction($label), $label);
+    }
+    $this->assertTrue(EnvironmentIndicatorCheck::claimsProduction('Production (EU)'));
+    $this->assertTrue(EnvironmentIndicatorCheck::claimsProduction('Live'));
+
+    // A label that names both a copy and production says neither.
+    $mixed = [
+      'Staging (copy of production)',
+      'Dev: production data',
+      'Live (not a test)',
+      'Pre-production and production',
+    ];
+    foreach ($mixed as $label) {
+      $this->assertNull(EnvironmentIndicatorCheck::claimsProduction($label), $label);
+    }
+  }
+
 }

@@ -169,6 +169,72 @@ final class MailDecisionTest extends UnitTestCase {
   }
 
   /**
+   * An entry that carries a second address cannot be read as one recipient.
+   *
+   * Senders split address lists in their own ways: core's php_mail and
+   * symfony_mailer plugins cut at every comma that is not inside a quoted
+   * field, others at every comma. Text the guard takes for a display name,
+   * a comment or a leftover after the address is a recipient to them.
+   */
+  public function testEntryHidingAnotherAddress(): void {
+    $hiding = [
+      'unclosed quote' => 'Staff <staff@acme.example> "x, customer@example.net',
+      'unclosed quote in the name' => 'Jo "Staff <staff@acme.example>, customer@example.net',
+      'unclosed comment' => 'Staff <staff@acme.example> (x, customer@example.net',
+      'unclosed comment in the name' => 'Team (EU <staff@acme.example>, customer@example.net',
+      'quoted name' => '"x, customer@example.net, y" <staff@acme.example>',
+      'after the address' => 'Staff <staff@acme.example> customer@example.net',
+      'before the address' => 'customer@example.net <staff@acme.example>',
+      'joined to the address' => 'xstaff@acme.example <staff@acme.example>',
+      // Symfony's address parser, which core's senders use, takes
+      // "customer @ example.net" for an address as well.
+      'spaced out' => 'Staff <staff@acme.example> "x, customer @ example.net',
+      'a stray at sign' => '"Sales @ Acme" <staff@acme.example>',
+    ];
+    $block = new MailPolicy(MailMode::Block, [], ['*@acme.example']);
+    $reroute = new MailPolicy(MailMode::Reroute, ['qa@example.test'], ['*@acme.example']);
+    foreach ($hiding as $label => $value) {
+      foreach (AddressList::split($value) as $entry) {
+        if (str_contains($entry, 'staff@acme.example')) {
+          $this->assertNull(AddressList::address($entry), $label);
+        }
+      }
+      $entries = AddressList::split($value);
+      $this->assertSame(MailDecision::BLOCKED, MailGuard::decide($block, ['staff@acme.example'], $entries)->action, $label);
+      $decision = MailGuard::decide($reroute, ['staff@acme.example'], $entries);
+      $this->assertSame(MailDecision::REROUTED, $decision->action, $label);
+      $this->assertSame([], $decision->cc, $label);
+    }
+
+    // A display name that repeats the address itself hides nothing.
+    $this->assertSame('jane@acme.example', AddressList::address('"jane@acme.example" <jane@acme.example>'));
+    $this->assertSame('jane@acme.example', AddressList::address("'Jane@Acme.Example' <jane@acme.example>"));
+    $decision = MailGuard::decide($block, ['"jane@acme.example" <jane@acme.example>'], ['"Doe, Jane (Sales)" <jane@acme.example>']);
+    $this->assertSame(MailDecision::UNCHANGED, $decision->action);
+  }
+
+  /**
+   * Reroute addresses are not an allowed list once mail is blocked.
+   *
+   * The settings form hides the reroute addresses in block mode but keeps
+   * them stored, and "block" promises that nothing is sent beyond the
+   * always-deliver list.
+   */
+  public function testBlockIgnoresRerouteAddresses(): void {
+    $policy = new MailPolicy(MailMode::Block, ['qa@example.test'], ['*@acme.example']);
+    $this->assertSame(MailDecision::BLOCKED, MailGuard::decide($policy, ['qa@example.test'])->action);
+    $trimmed = MailGuard::decide($policy, ['staff@acme.example', 'qa@example.test']);
+    $this->assertSame(MailDecision::TRIMMED, $trimmed->action);
+    $this->assertSame(['staff@acme.example'], $trimmed->to);
+    $this->assertFalse($policy->allowedRecipients->matches('qa@example.test'));
+
+    // In reroute mode they are allowed, which keeps decisions idempotent.
+    $reroute = new MailPolicy(MailMode::Reroute, ['qa@example.test'], ['*@acme.example']);
+    $this->assertTrue($reroute->allowedRecipients->matches('qa@example.test'));
+    $this->assertSame(MailDecision::UNCHANGED, MailGuard::decide($reroute, ['qa@example.test'])->action);
+  }
+
+  /**
    * No recipients at all is nothing to change.
    */
   public function testNoRecipients(): void {

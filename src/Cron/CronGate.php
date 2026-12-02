@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\environment_guard\Cron;
 
 use Drupal\Core\Extension\ModuleExtensionList;
+use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\environment_guard\Marker\CloneMarker;
 use Drupal\environment_guard\Policy\Policy;
 use Drupal\environment_guard\Policy\PolicyResolverInterface;
@@ -28,12 +29,33 @@ final class CronGate {
    *   The module extension list, to tell core modules apart.
    * @param \Drupal\environment_guard\Marker\CloneMarker $marker
    *   The clone marker.
+   * @param \Drupal\Core\Extension\ModuleHandlerInterface $moduleHandler
+   *   The module handler, to know about cron runners the gate cannot reach.
+   * @param bool $cronGuardAttached
+   *   Whether the cron service received the filtering module handler; the
+   *   environment_guard.cron_guard_attached container parameter.
    */
   public function __construct(
     protected PolicyResolverInterface $policies,
     protected ModuleExtensionList $moduleList,
     protected CloneMarker $marker,
+    protected ModuleHandlerInterface $moduleHandler,
+    protected bool $cronGuardAttached,
   ) {}
+
+  /**
+   * Whether this site's cron jobs pass through the gate at all.
+   *
+   * They do not when another module replaced the cron service, and not for
+   * the jobs Ultimate Cron runs, which call each hook_cron() directly. The
+   * gate still answers skipsModule() as the policy asks, but nothing acts on
+   * the answer, so whatever describes the site must not say that cron jobs
+   * are skipped or held. Queues are unaffected: their workers are stood in
+   * for one by one, whoever runs them.
+   */
+  public function filtersCronJobs(): bool {
+    return $this->cronGuardAttached && !$this->moduleHandler->moduleExists('ultimate_cron');
+  }
 
   /**
    * Whether a module's hook_cron() implementations are skipped.

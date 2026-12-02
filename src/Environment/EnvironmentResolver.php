@@ -30,7 +30,8 @@ use Drupal\environment_guard\Environment\Detector\EnvironmentDetectorInterface;
  *    tool's container, or for tests. It never wins over a hosting platform
  *    or variable that says staging or development: on hosts that share one
  *    settings.php across environments, a forced production line would
- *    otherwise disarm every copy.
+ *    otherwise disarm every copy. The same holds for a forced name that is
+ *    production only because the fallback says so.
  * 4. When nothing answers, or no answer has a recognizable type, the
  *    fallback applies: "lockdown" by default, changeable only in settings.php
  *    through $settings['environment_guard']['fallback'].
@@ -152,15 +153,22 @@ final class EnvironmentResolver implements EnvironmentResolverInterface {
       }
     }
 
+    // An unrecognized name that the fallback would turn into production is a
+    // production claim like any other. Only a forced name can get this far
+    // beside a platform that knows better, and force must not carry it past
+    // that platform.
+    $claim = $chosen->type === EnvironmentType::Unknown && $fallback !== 'lockdown'
+      ? $chosen->withType(EnvironmentType::from($fallback))
+      : $chosen;
     $overruled = NULL;
-    if ($chosen->isProduction()) {
+    if ($claim->isProduction()) {
       foreach ($candidates as $candidate) {
         // Force only wins over local tools.
         if ($forced && $candidate->type === EnvironmentType::Local) {
           continue;
         }
         if (in_array($candidate->type, EnvironmentType::guarded(), TRUE)) {
-          $overruled = $chosen;
+          $overruled = $claim;
           $chosen = $candidate;
           $reason = Detection::REASON_OVERRULED;
           break;

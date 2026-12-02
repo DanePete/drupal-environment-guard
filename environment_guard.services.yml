@@ -106,6 +106,8 @@ services:
   # Cron and queues.
   environment_guard.cron_gate:
     class: Drupal\environment_guard\Cron\CronGate
+    arguments:
+      $cronGuardAttached: '%environment_guard.cron_guard_attached%'
   Drupal\environment_guard\Cron\CronGate: '@environment_guard.cron_gate'
   environment_guard.cron_module_handler:
     class: Drupal\environment_guard\Cron\CronModuleHandler

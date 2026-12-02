@@ -32,9 +32,12 @@ final class MailPolicy {
     array $allowedRecipients = [],
     public readonly string $subjectPrefix = '',
   ) {
-    // Reroute targets are allowed by definition, so a message that was
-    // already rerouted (by this module or another) is left alone.
-    $this->allowedRecipients = new PatternList(array_merge($allowedRecipients, $rerouteTo));
+    // While rerouting, the reroute targets are allowed by definition, so a
+    // message that was already rerouted (by this module or another) is left
+    // alone. In any other mode they are not: the form hides them but keeps
+    // them stored, and addresses left over from an earlier setting must not
+    // go on receiving mail once the site is set to block.
+    $this->allowedRecipients = new PatternList($mode === MailMode::Reroute ? array_merge($allowedRecipients, $rerouteTo) : $allowedRecipients);
   }
 
   /**

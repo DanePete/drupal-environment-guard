@@ -71,6 +71,35 @@ final class ReportTest extends EnvironmentGuardBrowserTestBase {
     $session->elementExists('xpath', '//span[contains(@class, "environment-guard-severity--ok") and normalize-space(.)="OK"]');
     // The page reflects live state and is never cached.
     $this->assertStringStartsWith('UNCACHEABLE', (string) $this->getSession()->getResponseHeader('X-Drupal-Dynamic-Cache'));
+
+    // Once mail is blocked, the reroute address left in the stored policy
+    // receives nothing, so the report does not list it as if it were in use.
+    $this->setPolicy('development', ['mail' => ['mode' => 'block', 'allowed_recipients' => ['*@example.com']]]);
+    $this->drupalGet('/admin/reports/environment-guard');
+    $session->pageTextContains('Always delivered to: *@example.com');
+    $session->pageTextNotContains('qa@example.test');
+
+    // A refused host that settings.php wrote as a URL matches nothing: the
+    // check names it, and the policy table lists only what is refused.
+    $this->writeSettings([
+      'config' => [
+        'environment_guard.settings' => [
+          'policies' => [
+            'development' => [
+              'http' => [
+                'denied_hosts' => (object) [
+                  'value' => ['erp.example.com', 'https://crm.example.com/api'],
+                  'required' => TRUE,
+                ],
+              ],
+            ],
+          ],
+        ],
+      ],
+    ]);
+    $this->drupalGet('/admin/reports/environment-guard');
+    $session->pageTextContains('1 refused host pattern is not valid, so the host it names can still be called');
+    $session->elementTextEquals('xpath', '//li[starts-with(normalize-space(.), "Refused:")]', 'Refused: erp.example.com');
   }
 
   /**

@@ -69,9 +69,13 @@ function environment_guard_install(bool $is_syncing): void {
   }
   $detection = \Drupal::service('environment_guard.environment_resolver')->getDetection();
   if ($detection->isLockdown()) {
-    \Drupal::messenger()->addWarning(t("Environment Guard could not identify this environment, so its lockdown policy is in force: mail is blocked, outbound requests through Drupal's HTTP client are refused, cron jobs and queues outside core are suspended and payment gateways are disabled with blank credentials. Declare the environment in settings.php, for example <code>@code</code> on production.", [
-      '@code' => "\$settings['environment_guard']['environment'] = 'live';",
-    ]));
+    // Say only what the lockdown stops here: where cron jobs do not pass
+    // through the gate (a replaced cron service, Ultimate Cron), it stops
+    // the queues and not the cron jobs.
+    $code = ['@code' => "\$settings['environment_guard']['environment'] = 'live';"];
+    \Drupal::messenger()->addWarning(\Drupal::service('environment_guard.cron_gate')->filtersCronJobs()
+      ? t("Environment Guard could not identify this environment, so its lockdown policy is in force: mail is blocked, outbound requests through Drupal's HTTP client are refused, cron jobs and queues outside core are suspended and payment gateways are disabled with blank credentials. Declare the environment in settings.php, for example <code>@code</code> on production.", $code)
+      : t("Environment Guard could not identify this environment, so its lockdown policy is in force: mail is blocked, outbound requests through Drupal's HTTP client are refused, queues outside core are suspended and payment gateways are disabled with blank credentials. Cron jobs still run, because the cron runner on this site cannot be filtered. Declare the environment in settings.php, for example <code>@code</code> on production.", $code));
   }
   else {
     \Drupal::messenger()->addStatus(t('Environment Guard identified this as the @type environment %name.', [

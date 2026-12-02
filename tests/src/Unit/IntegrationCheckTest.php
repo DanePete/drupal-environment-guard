@@ -64,10 +64,17 @@ final class IntegrationCheckTest extends UnitTestCase {
 
   /**
    * A development policy, optionally skipping a module's cron jobs.
+   *
+   * @param bool $skips_cron
+   *   Whether the policy lists a module whose cron jobs are skipped.
+   * @param bool $holds_after_copy
+   *   Whether cron jobs outside core are held after a database copy, as the
+   *   shipped policy does.
    */
-  private function policy(bool $skips_cron): Policy {
+  private function policy(bool $skips_cron, bool $holds_after_copy = TRUE): Policy {
     $row = PolicyResolver::DEFAULT_POLICY;
     $row['cron']['disabled_modules'] = $skips_cron ? ['acme_erp'] : [];
+    $row['cron']['quarantine_after_clone'] = $holds_after_copy;
     return PolicyResolver::fromArray(new Environment('dev', EnvironmentType::Development, 'settings'), $row);
   }
 
@@ -78,10 +85,16 @@ final class IntegrationCheckTest extends UnitTestCase {
     $this->assertSame([], $this->findings([], $this->policy(FALSE)));
     $this->assertSame([], $this->findings(['ultimate_cron'], NULL), 'Production has nothing to report.');
 
-    $this->assertSame(['integration.ultimate_cron' => 'info'], $this->findings(['ultimate_cron'], $this->policy(FALSE)));
+    // A runner that calls hook_cron() itself matters as soon as anything
+    // depends on filtering cron jobs: a listed module, or the hold after a
+    // database copy, which the shipped policy turns on.
+    $this->assertSame(['integration.ultimate_cron' => 'info'], $this->findings(['ultimate_cron'], $this->policy(FALSE, FALSE)));
+    $this->assertSame(['integration.ultimate_cron' => 'warning'], $this->findings(['ultimate_cron'], $this->policy(FALSE)), 'The hold after a copy does not reach its jobs.');
     $this->assertSame(['integration.ultimate_cron' => 'warning'], $this->findings(['ultimate_cron'], $this->policy(TRUE)));
-    $this->assertSame(['integration.cron_not_attached' => 'info'], $this->findings([], $this->policy(FALSE), FALSE));
+    $this->assertSame(['integration.cron_not_attached' => 'info'], $this->findings([], $this->policy(FALSE, FALSE), FALSE));
+    $this->assertSame(['integration.cron_not_attached' => 'warning'], $this->findings([], $this->policy(FALSE), FALSE), 'The hold after a copy cannot work.');
     $this->assertSame(['integration.cron_not_attached' => 'error'], $this->findings([], $this->policy(TRUE), FALSE));
+    $this->assertSame(['integration.cron_not_attached' => 'error'], $this->findings([], $this->policy(TRUE, FALSE), FALSE));
 
     $this->assertSame(['integration.symfony_mailer' => 'warning'], $this->findings(['symfony_mailer'], $this->policy(FALSE)));
     $this->assertSame([], $this->findings(['symfony_mailer', 'mailer_transport'], $this->policy(FALSE)), 'Symfony Mailer 2.x transports are covered.');

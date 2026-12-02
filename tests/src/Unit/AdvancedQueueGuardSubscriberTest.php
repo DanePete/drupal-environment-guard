@@ -9,6 +9,7 @@ use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\EntityStorageInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Extension\ModuleExtensionList;
+use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\Core\KeyValueStore\KeyValueMemoryFactory;
 use Drupal\environment_guard\Activity\ActivityRecorder;
 use Drupal\environment_guard\Cron\CronGate;
@@ -69,7 +70,7 @@ final class AdvancedQueueGuardSubscriberTest extends UnitTestCase {
     $resolver = $this->createStub(EnvironmentResolverInterface::class);
     $resolver->method('getEnvironment')->willReturn($environment);
     $marker = new CloneMarker(new KeyValueMemoryFactory(), $resolver, $this->createStub(TimeInterface::class));
-    $gate = new CronGate($policies, $this->createStub(ModuleExtensionList::class), $marker);
+    $gate = new CronGate($policies, $this->createStub(ModuleExtensionList::class), $marker, $this->createStub(ModuleHandlerInterface::class), TRUE);
     $activity = new ActivityRecorder(
       $this->createStub(Connection::class),
       $this->createStub(TimeInterface::class),

@@ -55,15 +55,26 @@ final class HostMatcher {
   private bool $all = FALSE;
 
   /**
+   * Patterns that were given and cannot be used.
+   *
+   * @var list<string>
+   */
+  private array $unusable = [];
+
+  /**
    * Constructs a HostMatcher.
    *
    * @param array<mixed> $patterns
-   *   Host patterns. Invalid ones are ignored; validate them on input with
-   *   self::isValidPattern().
+   *   Host patterns. Invalid ones match nothing and are kept for
+   *   self::unusable(); validate them on input with self::isValidPattern().
    */
   public function __construct(array $patterns) {
     foreach ($patterns as $pattern) {
-      if (!is_string($pattern) || !self::isValidPattern($pattern)) {
+      if (!is_string($pattern) || trim($pattern) === '') {
+        continue;
+      }
+      if (!self::isValidPattern($pattern)) {
+        $this->unusable[] = trim($pattern);
         continue;
       }
       $pattern = strtolower(trim($pattern));
@@ -129,6 +140,21 @@ final class HostMatcher {
    */
   public function isEmpty(): bool {
     return !$this->all && !$this->exact && !$this->subdomainSuffixes && !$this->domains && !$this->blocks;
+  }
+
+  /**
+   * The patterns that were given and match nothing because they are invalid.
+   *
+   * The settings form refuses these, but settings.php, an edited export or
+   * drush config:set can put one in: a URL, or a host with a port or a path.
+   * In a list of refused hosts that is a host left open, so the check has to
+   * be able to name it.
+   *
+   * @return list<string>
+   *   The patterns, trimmed.
+   */
+  public function unusable(): array {
+    return $this->unusable;
   }
 
   /**
