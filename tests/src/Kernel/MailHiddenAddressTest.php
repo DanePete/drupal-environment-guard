@@ -170,4 +170,53 @@ final class MailHiddenAddressTest extends EnvironmentGuardKernelTestBase {
     ];
   }
 
+  /**
+   * A recipient header key with stray punctuation or spaces still counts.
+   *
+   * Core's php_mail writes a key such as "Cc:" as the line
+   * "Cc:: customer@example.net", which a mail server reading the header
+   * lines may still take as a Cc. A key with spaces makes core's sender
+   * throw. Either way the guard reads it as the header it names, and a
+   * message it changes keeps none of these keys.
+   *
+   * @param string $key
+   *   The malformed header key.
+   */
+  #[DataProvider('malformedKeys')]
+  public function testMalformedRecipientKeyCounts(string $key): void {
+    // Block, except for staff: the customer is taken off.
+    $this->setPolicy('development', ['mail' => ['mode' => 'block', 'allowed_recipients' => ['*@example.com']]]);
+    $calls = $this->send('ok@example.com', ['headers' => [$key => 'Jane <customer@example.net>']]);
+    $this->assertCount(1, $calls);
+    $this->assertStringStartsWith("ok@example.com\n", $calls[0]);
+    $this->assertDoesNotMatchRegularExpression('/^(?!X-Environment-Guard-Original-).*customer@example\.net/m', $calls[0], 'Only the record of the originals names the customer.');
+
+    // Reroute: an allowed address under a malformed key is written back
+    // under the canonical one.
+    $this->setPolicy('development', [
+      'mail' => ['mode' => 'reroute', 'reroute_to' => ['qa@example.test'], 'allowed_recipients' => ['*@example.com']],
+    ]);
+    $calls = $this->send('customer@example.net', ['headers' => [$key => 'staff@example.com']]);
+    $this->assertCount(1, $calls);
+    $this->assertMatchesRegularExpression('/^(staff@example\.com, )?qa@example\.test\n/', $calls[0]);
+    $this->assertMatchesRegularExpression('/^(staff@example\.com, qa@example\.test|(Cc|Bcc): staff@example\.com\r)$/m', $calls[0], 'Staff still receive it.');
+    $this->assertDoesNotMatchRegularExpression('/^\S*:\S*:/m', $calls[0], 'No header line has a doubled colon.');
+    $this->assertDoesNotMatchRegularExpression('/^\s/m', $calls[0], 'No header line starts with a space.');
+  }
+
+  /**
+   * Data for testMalformedRecipientKeyCounts().
+   *
+   * @return array<string, array{string}>
+   *   Header key.
+   */
+  public static function malformedKeys(): array {
+    return [
+      'colon' => ['Cc:'],
+      'space and colon' => ['bcc :'],
+      'spaces around' => [' Cc: '],
+      'Resent- with a colon' => ['Resent-To:'],
+    ];
+  }
+
 }

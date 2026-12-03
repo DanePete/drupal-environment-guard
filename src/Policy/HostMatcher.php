@@ -193,10 +193,13 @@ final class HostMatcher {
    * them) also connect to the old numeric IPv4 spellings ("2130706433",
    * "0x7f000001", "0177.0.0.1", "127.1") and to IPv4-mapped IPv6 addresses
    * ("::ffff:127.0.0.1"), so those become the dotted address they reach,
-   * without any DNS lookup.
+   * without any DNS lookup. cURL also percent-decodes a host before it
+   * connects ("127%2E0%2E0%2E1" is 127.0.0.1), so the host is decoded
+   * once first, as cURL does; recent Guzzle refuses such hosts, older
+   * versions pass them on.
    */
   public static function normalizeHost(string $host): string {
-    $host = strtolower(trim($host));
+    $host = strtolower(trim(rawurldecode($host)));
     if (str_starts_with($host, '[') && str_ends_with($host, ']')) {
       $host = substr($host, 1, -1);
     }

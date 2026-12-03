@@ -320,7 +320,8 @@ the runtime environment, and keeps only the policy table in configuration.
   sender afterwards, so a per-module Mail System entry cannot bypass the
   policy), Symfony Mailer Lite (a Mail plugin), Mailer Plus's legacy path
   and any `MailInterface` plugin. It reads every To, Cc and Bcc header in
-  any letter case, as a string or a list, and once it changes a message it
+  any letter case, as a string or a list, even under a key with stray
+  spaces or a colon (`'Cc:'`), and once it changes a message it
   writes one canonical header of each; a value it cannot parse blocks the
   message. Resent-To, Resent-Cc and Resent-Bcc count as To, Cc and Bcc:
   PHP's `mail()` hands the message to `sendmail -t`, and when a message has
@@ -555,8 +556,13 @@ mail is rerouted, not when recipients are merely removed.
 - `ENVIRONMENT_GUARD_ENVIRONMENT` and the platform variables are per PHP
   process, so on a multisite they apply to every site. Declare each site in
   its own settings.php when they differ.
-- Host patterns match the URL's host as written; DNS is not resolved. This
-  is a policy about which systems a copy may talk to, not an SSRF filter.
+- Host patterns match the URL's host as written, percent-decoded as cURL
+  decodes it (`127%2E0%2E0%2E1` is `127.0.0.1`); DNS is not resolved.
+  This is a policy about which systems a copy may talk to, not an SSRF
+  filter.
+- A process remembers whether the database came from elsewhere for as long
+  as it runs. Restart long-running queue workers and daemons after copying
+  a database in, so they hold its queued work.
 - Credential detection reads configuration only (not State, key-value
   stores or files). It recognizes documented live-key formats anywhere in
   a value (Stripe-style `sk_live_`, `rk_live_`, `pk_live_`, Braintree

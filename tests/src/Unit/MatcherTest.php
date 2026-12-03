@@ -5,18 +5,22 @@ declare(strict_types=1);
 namespace Drupal\Tests\environment_guard\Unit;
 
 use Drupal\environment_guard\Policy\HostMatcher;
+use Drupal\environment_guard\Policy\HttpMode;
+use Drupal\environment_guard\Policy\HttpPolicy;
 use Drupal\environment_guard\Policy\PatternList;
 use Drupal\Tests\UnitTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 
-// cspell:ignore notifyx xacme badexample notexample mple bücher bcher BÜCHER
+// cspell:ignore notifyx xacme badexample notexample mple dple bücher bcher
+// cspell:ignore BÜCHER
 /**
  * Tests name patterns and host patterns.
  */
 #[CoversClass(PatternList::class)]
 #[CoversClass(HostMatcher::class)]
+#[CoversClass(HttpPolicy::class)]
 #[Group('environment_guard')]
 final class MatcherTest extends UnitTestCase {
 
@@ -125,6 +129,14 @@ final class MatcherTest extends UnitTestCase {
       'octal-looking name is not an address' => [['8.0.0.8'], '08.0.0.8', FALSE],
       'single label' => [['solr'], 'solr', TRUE],
       'underscore label' => [['my_service'], 'my_service', TRUE],
+      // cURL percent-decodes a host before it connects, whatever Guzzle
+      // lets through.
+      'percent-encoded dots' => [['127.0.0.1'], '127%2E0%2E0%2E1', TRUE],
+      'percent-encoded dots in a cidr' => [['127.0.0.0/8'], '127%2e0%2e0%2e1', TRUE],
+      'percent-encoded letter' => [['example.test'], 'exa%6Dple.test', TRUE],
+      'percent-encoded, upper case, trailing dot' => [['example.test'], 'EXA%6Dple.TEST%2E', TRUE],
+      'percent-encoded under a wildcard' => [['*.example.test'], 'api.exa%6dple.test', TRUE],
+      'percent-encoded lookalike' => [['example.test'], 'exa%6Dple.test.evil', FALSE],
       'empty host' => [['*.example.com'], '', FALSE],
       'invalid pattern ignored' => [['exa mple.com'], 'exa mple.com', FALSE],
       'no patterns' => [[], 'example.com', FALSE],
@@ -141,6 +153,20 @@ final class MatcherTest extends UnitTestCase {
     $this->assertTrue((new HostMatcher(['bücher.example']))->matches('xn--bcher-kva.example'));
     $this->assertTrue((new HostMatcher(['xn--bcher-kva.example']))->matches('BÜCHER.example'));
     $this->assertTrue(HostMatcher::isValidPattern('*.bücher.example'));
+    $this->assertTrue((new HostMatcher(['xn--bcher-kva.example']))->matches('b%C3%BCcher.example'), 'A percent-encoded internationalized name is decoded first.');
+  }
+
+  /**
+   * Percent-encoded hosts are judged by the host they reach, in both lists.
+   */
+  public function testPercentEncodedHostsInPolicies(): void {
+    $refused = new HttpPolicy(HttpMode::Denylist, [], ['erp.example.test', '127.0.0.1']);
+    $this->assertFalse($refused->allows('erp.exa%6Dple.test'));
+    $this->assertFalse($refused->allows('127%2E0%2E0%2E1'));
+    $this->assertTrue($refused->allows('api.example.test'));
+    $allowed = new HttpPolicy(HttpMode::Allowlist, ['api.example.test']);
+    $this->assertTrue($allowed->allows('api.exa%6Dple.test'));
+    $this->assertFalse($allowed->allows('erp.exa%6Dple.test'));
   }
 
   /**

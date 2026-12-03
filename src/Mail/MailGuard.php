@@ -179,7 +179,11 @@ final class MailGuard {
     $raw = ['to' => [self::rawValue($message['to'] ?? NULL)], 'cc' => [], 'bcc' => []];
     $kept = [];
     foreach ($headers as $name => $value) {
-      $lower = strtolower(trim((string) $name));
+      // A key with stray spaces or punctuation ("Cc:", " bcc ") still names
+      // a recipient header: core's php_mail writes "Cc:" as "Cc:: x", which
+      // a mail server may read as a Cc. As a recipient header it is left
+      // out of a changed message, which gets one canonical key instead.
+      $lower = strtolower(trim((string) $name, " \t\n\r\0\x0B:;,."));
       if (isset(self::RECIPIENT_HEADERS[$lower])) {
         $field = self::RECIPIENT_HEADERS[$lower];
         $found[$field] = array_merge($found[$field], self::entries($value, $parsed));
