@@ -357,12 +357,16 @@ final class MailGuard {
       'cc' => implode(', ', $cc),
       'bcc' => implode(', ', $bcc),
     ];
-    $message->to(...Address::createArray($decision->to));
-    foreach (['Cc' => $decision->cc, 'Bcc' => $decision->bcc] as $name => $entries) {
+    // The same Address objects go into the headers and the envelope: API
+    // transports tell To from Cc and Bcc by identity (see GuardedEnvelope).
+    $recipients = [];
+    foreach (['To' => $decision->to, 'Cc' => $decision->cc, 'Bcc' => $decision->bcc] as $name => $entries) {
+      $addresses = Address::createArray($entries);
+      $recipients = array_merge($recipients, $addresses);
       // An empty list would still render as an empty header line.
       $message->getHeaders()->remove($name);
-      if ($entries) {
-        $message->getHeaders()->addMailboxListHeader($name, Address::createArray($entries));
+      if ($addresses) {
+        $message->getHeaders()->addMailboxListHeader($name, $addresses);
       }
     }
     foreach ($this->markHeaders($decision, $policy, $originals, !$marked) as $name => $value) {
@@ -372,7 +376,7 @@ final class MailGuard {
     if ($decision->action === MailDecision::REROUTED && $policy->mail->subjectPrefix !== '' && !$marked) {
       $message->subject($policy->mail->subjectPrefix . (string) $message->getSubject());
     }
-    $event->setEnvelope(new Envelope($envelope->getSender(), Address::createArray($decision->recipients())));
+    $event->setEnvelope(new GuardedEnvelope($envelope->getSender(), $recipients));
     $this->recordDecision($decision, $id, $policy);
   }
 

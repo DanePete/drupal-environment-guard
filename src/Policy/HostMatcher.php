@@ -219,7 +219,11 @@ final class HostMatcher {
       return (string) inet_ntop($packed);
     }
     if ($host !== '' && preg_match('/[^\x20-\x7e]/', $host) === 1 && function_exists('idn_to_ascii')) {
-      $ascii = idn_to_ascii($host, IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46);
+      // Non-transitional, as cURL (libidn2) and Guzzle convert names: a
+      // German sharp s stays itself instead of becoming "ss", which names a
+      // different domain. ICU before 76 and the intl polyfill otherwise
+      // apply the transitional rules.
+      $ascii = idn_to_ascii($host, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);
       if (is_string($ascii)) {
         $host = $ascii;
       }

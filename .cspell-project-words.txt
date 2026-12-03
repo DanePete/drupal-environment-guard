@@ -12,12 +12,14 @@ FLWSECK
 IDNA
 Lagoon
 Lando
+libidn
 lockdown
 Mailgun
 mailsystem
 Multidev
 Multidevs
 nonprod
+nontransitional
 northwind
 platformsh
 pousr

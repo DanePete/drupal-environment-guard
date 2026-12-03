@@ -96,6 +96,14 @@ final class LifecycleTest extends EnvironmentGuardKernelTestBase {
     $recorded = $stored['marker']['recorded'];
     $this->assertFalse($this->container->get('environment_guard.clone_marker')->update());
     $this->assertSame($recorded, $this->container->get('keyvalue')->get(CloneMarker::COLLECTION)->get('marker')['recorded']);
+
+    // A command line that cannot see the environment records nothing, so
+    // production's record does not flip and no move is noted.
+    $this->setUnknownEnvironment();
+    $this->assertFalse($this->container->get('environment_guard.clone_marker')->update());
+    $stored = $this->container->get('keyvalue')->get(CloneMarker::COLLECTION)->getAll();
+    $this->assertSame(['marker'], array_keys($stored));
+    $this->assertSame('live', $stored['marker']['name']);
   }
 
   /**

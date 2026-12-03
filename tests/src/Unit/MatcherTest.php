@@ -14,7 +14,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 
 // cspell:ignore notifyx xacme badexample notexample mple dple bücher bcher
-// cspell:ignore BÜCHER
+// cspell:ignore BÜCHER straße strae strasse
 /**
  * Tests name patterns and host patterns.
  */
@@ -154,6 +154,12 @@ final class MatcherTest extends UnitTestCase {
     $this->assertTrue((new HostMatcher(['xn--bcher-kva.example']))->matches('BÜCHER.example'));
     $this->assertTrue(HostMatcher::isValidPattern('*.bücher.example'));
     $this->assertTrue((new HostMatcher(['xn--bcher-kva.example']))->matches('b%C3%BCcher.example'), 'A percent-encoded internationalized name is decoded first.');
+    // "ß" is converted as cURL converts it. Transitional rules (ICU before
+    // 76, the intl polyfill) would turn the pattern into strasse.example, a
+    // different domain, and let requests to the real one through.
+    $this->assertTrue((new HostMatcher(['straße.example']))->matches('xn--strae-oqa.example'));
+    $this->assertTrue((new HostMatcher(['xn--strae-oqa.example']))->matches('straße.example'));
+    $this->assertFalse((new HostMatcher(['straße.example']))->matches('strasse.example'));
   }
 
   /**
