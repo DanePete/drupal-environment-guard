@@ -171,6 +171,41 @@ final class MailRecipientRegressionTest extends EnvironmentGuardKernelTestBase {
   }
 
   /**
+   * A recorded Bcc list is dropped once anyone else receives the message.
+   *
+   * The same rule as at the transport, for a message that reaches the hook
+   * already guarded: an allowed staff address copied in after the first
+   * pass must not see who was copied in secret.
+   */
+  public function testBccRecordIsDroppedForOtherRecipients(): void {
+    $this->setPolicy('development', [
+      'mail' => ['mode' => 'reroute', 'reroute_to' => ['qa@example.test'], 'allowed_recipients' => ['*@example.com']],
+    ]);
+    $guard = $this->container->get('environment_guard.mail_guard');
+    $message = $this->message(['to' => 'customer@example.net']);
+    $message['headers']['Bcc'] = 'audit@example.net';
+    $guard->alterMessage($message);
+    $this->assertSame('qa@example.test', $message['to']);
+    $this->assertSame('audit@example.net', $message['headers']['X-Environment-Guard-Original-Bcc'], 'Only the reroute address sees the record.');
+
+    // Unchanged otherwise: everyone is allowed.
+    $message['headers']['cc'] = 'archive@example.com';
+    $guard->alterMessage($message);
+    $this->assertSame('qa@example.test', $message['to']);
+    $this->assertSame('archive@example.com', $message['headers']['cc']);
+    $this->assertArrayNotHasKey('X-Environment-Guard-Original-Bcc', $message['headers'], 'The archive address does not see the Bcc list.');
+    $this->assertSame('customer@example.net', $message['headers']['X-Environment-Guard-Original-To']);
+
+    // Changed again: a new customer is rerouted, and the record stays gone.
+    $message['headers']['Bcc'] = 'second@example.net';
+    $message['headers'][MailGuard::HEADER . '-Original-Bcc'] = 'audit@example.net';
+    $guard->alterMessage($message);
+    $this->assertSame('rerouted', $message['headers'][MailGuard::HEADER]);
+    $this->assertSame('archive@example.com', $message['headers']['Cc']);
+    $this->assertArrayNotHasKey('X-Environment-Guard-Original-Bcc', $message['headers']);
+  }
+
+  /**
    * Recipients added after the hook are still checked at the transport.
    *
    * The hook path stamps the marker header; a policy or adjuster can add

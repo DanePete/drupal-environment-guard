@@ -30,9 +30,11 @@ the database, and applies a per-environment policy:
 - **Mail:** send as addressed, reroute to listed addresses (the original
   recipients are kept in `X-Environment-Guard-Original-*` headers), or block
   and log. Every recipient counts: the To address and every To, Cc and Bcc
-  header, in any letter case. Selected recipients, such as `*@example.com`,
-  can always receive mail. Bcc recipients are recorded only when nobody but
-  the reroute addresses receives the message, so they are never revealed.
+  header, in any letter case, and the Resent-To, Resent-Cc and Resent-Bcc
+  headers that mail servers deliver to. Selected recipients, such as
+  `*@example.com`, can always receive mail. Bcc recipients are recorded
+  only when nobody but the reroute addresses receives the message, so they
+  are never revealed.
   Mail waiting in Queue Mail's or Mailgun's queue is checked when it is
   sent, so mail queued on production does not go out from a copy.
 - **Outbound HTTP:** refuse listed hosts, or allow only listed hosts, for
@@ -320,12 +322,15 @@ the runtime environment, and keeps only the policy table in configuration.
   and any `MailInterface` plugin. It reads every To, Cc and Bcc header in
   any letter case, as a string or a list, and once it changes a message it
   writes one canonical header of each; a value it cannot parse blocks the
-  message. An entry with an `@` outside its own address (in a display name,
-  in a comment or after the address) counts as one it cannot parse, because
-  senders split address lists in different ways and one of them could
-  deliver to what follows. A subscriber to Symfony Mailer's `MessageEvent`
-  covers
-  transports built with Drupal's event dispatcher; it rewrites the envelope
+  message. Resent-To, Resent-Cc and Resent-Bcc count as To, Cc and Bcc:
+  PHP's `mail()` hands the message to `sendmail -t`, and when a message has
+  any Resent- header, Exim, Postfix and Sendmail deliver to those instead.
+  A changed message keeps no Resent- header. An entry with an `@` outside
+  its own address (in a display name, in a comment or after the address)
+  counts as one it cannot parse, because senders split address lists in
+  different ways and one of them could deliver to what follows. A
+  subscriber to Symfony Mailer's `MessageEvent` covers transports built
+  with Drupal's event dispatcher; it rewrites the envelope
   as well as the headers, or rejects the message. Neither trusts the
   `X-Environment-Guard` marker, which any module can set: the transport
   re-checks every message, so recipients added after the hook are caught.

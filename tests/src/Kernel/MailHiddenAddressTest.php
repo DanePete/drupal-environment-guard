@@ -44,8 +44,8 @@ final class MailHiddenAddressTest extends EnvironmentGuardKernelTestBase {
    *
    * @param string $to
    *   The To value.
-   * @param array<string, string> $params
-   *   Optional 'cc' and 'bcc' header values.
+   * @param array<string, mixed> $params
+   *   Optional 'cc' and 'bcc' header values, and 'headers' by name.
    *
    * @return list<string>
    *   What each mail() call was handed: the To value and the header lines.
@@ -113,6 +113,60 @@ final class MailHiddenAddressTest extends EnvironmentGuardKernelTestBase {
       'unclosed quote in the name' => ['cc', 'Jo "Staff <staff@example.com>, customer@example.net'],
       'unclosed comment after the address' => ['bcc', 'Staff <staff@example.com> (x, customer@example.net'],
       'unclosed comment in the name' => ['bcc', 'Team (EU <staff@example.com>, customer@example.net'],
+    ];
+  }
+
+  /**
+   * A Resent- recipient never reaches the sender.
+   *
+   * Core's php_mail hands the message to PHP's mail(), which pipes it to
+   * "sendmail -t": the mail server reads the recipients from the header
+   * lines. When a message has Resent- header lines, Exim, Postfix and
+   * Sendmail deliver to Resent-To, Resent-Cc and Resent-Bcc instead of To,
+   * Cc and Bcc, so a Resent-To left on a rerouted message is the only
+   * recipient the server sees.
+   *
+   * @param string $header
+   *   The Resent- header that names the customer.
+   */
+  #[DataProvider('resentHeaders')]
+  public function testResentRecipientIsNotDelivered(string $header): void {
+    $params = ['headers' => [$header => 'Jane <customer@example.net>', 'Resent-From' => 'shop@example.test']];
+
+    // Block, except for staff: staff still get it, as a plain message.
+    $this->setPolicy('development', ['mail' => ['mode' => 'block', 'allowed_recipients' => ['*@example.com']]]);
+    $calls = $this->send('ok@example.com', $params);
+    $this->assertCount(1, $calls);
+    $this->assertStringStartsWith("ok@example.com\n", $calls[0]);
+    $this->assertDoesNotMatchRegularExpression('/^(Resent-[a-z]+|To|Cc|Bcc):/mi', $calls[0], 'No header line names a recipient, and no Resent- line is left to steer the mail server.');
+
+    // Reroute: the message goes to the reroute address only.
+    $this->setPolicy('development', [
+      'mail' => ['mode' => 'reroute', 'reroute_to' => ['qa@example.test'], 'allowed_recipients' => ['*@example.com']],
+    ]);
+    $calls = $this->send('customer@example.net', $params);
+    $this->assertCount(1, $calls);
+    $this->assertStringStartsWith("qa@example.test\n", $calls[0]);
+    $this->assertDoesNotMatchRegularExpression('/^(Resent-[a-z]+|To|Cc|Bcc):/mi', $calls[0], 'No header line names a recipient.');
+    $this->assertSame('environment_guard_test:order', $this->activity()['mail_rerouted'][0]['item']);
+
+    // A Resent- recipient the policy allows is left as addressed.
+    $calls = $this->send('ok@example.com', ['headers' => [$header => 'staff@example.com']]);
+    $this->assertCount(1, $calls);
+    $this->assertMatchesRegularExpression('/^' . $header . ': staff@example\.com\r$/mi', $calls[0]);
+  }
+
+  /**
+   * Data for testResentRecipientIsNotDelivered().
+   *
+   * @return array<string, array{string}>
+   *   Header name.
+   */
+  public static function resentHeaders(): array {
+    return [
+      'Resent-To' => ['Resent-To'],
+      'Resent-Cc' => ['Resent-Cc'],
+      'Resent-Bcc, lower case' => ['resent-bcc'],
     ];
   }
 

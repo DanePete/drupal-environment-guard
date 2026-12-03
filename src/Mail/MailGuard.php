@@ -32,10 +32,10 @@ use Symfony\Component\Mime\Email;
  * allowed; the marker only stops a second subject prefix.
  *
  * Every recipient-bearing value is read: $message['to'] and each To, Cc and
- * Bcc header in any letter case, as a string or a list. Once a message is
- * changed, all of them are replaced by one canonical value each, so a
- * duplicate header that a sender folds or iterates cannot carry a recipient
- * past the guard.
+ * Bcc header in any letter case, as a string or a list, and the Resent-To,
+ * Resent-Cc and Resent-Bcc headers too. Once a message is changed, all of
+ * them are replaced by one canonical value each, so a duplicate header that
+ * a sender folds or iterates cannot carry a recipient past the guard.
  */
 final class MailGuard {
 
@@ -43,6 +43,29 @@ final class MailGuard {
    * The header that marks a message the guard changed.
    */
   public const HEADER = 'X-Environment-Guard';
+
+  /**
+   * The header that records the original Bcc list.
+   */
+  private const BCC_RECORD = self::HEADER . '-Original-Bcc';
+
+  /**
+   * Recipient headers of a core message, lower case, and what each adds to.
+   *
+   * PHP's mail() pipes the message to "sendmail -t", which reads the
+   * recipients from the header lines. When a message has any Resent- header
+   * line, Exim, Postfix and Sendmail take the recipients from Resent-To,
+   * Resent-Cc and Resent-Bcc instead of To, Cc and Bcc, so those count as
+   * recipients too.
+   */
+  private const RECIPIENT_HEADERS = [
+    'to' => 'to',
+    'cc' => 'cc',
+    'bcc' => 'bcc',
+    'resent-to' => 'to',
+    'resent-cc' => 'cc',
+    'resent-bcc' => 'bcc',
+  ];
 
   /**
    * Headers in which reroute_email records the original recipients.
@@ -157,15 +180,25 @@ final class MailGuard {
     $kept = [];
     foreach ($headers as $name => $value) {
       $lower = strtolower(trim((string) $name));
-      if (isset($found[$lower])) {
-        $found[$lower] = array_merge($found[$lower], self::entries($value, $parsed));
-        $raw[$lower][] = self::rawValue($value);
+      if (isset(self::RECIPIENT_HEADERS[$lower])) {
+        $field = self::RECIPIENT_HEADERS[$lower];
+        $found[$field] = array_merge($found[$field], self::entries($value, $parsed));
+        $raw[$field][] = self::rawValue($value);
         continue;
       }
-      $kept[$name] = $value;
+      // A changed message goes to its To, Cc and Bcc only. Any Resent- line
+      // left on it, even Resent-From, would make the mail server look for
+      // Resent- recipients instead.
+      if (!str_starts_with($lower, 'resent-')) {
+        $kept[$name] = $value;
+      }
     }
 
     $decision = self::decide($policy->mail, $found['to'], $found['cc'], $found['bcc'], $parsed);
+    if ($this->headerKey($headers, strtolower(self::BCC_RECORD)) !== NULL && !self::onlyRerouteTargets($decision->recipients(), $policy)) {
+      $kept = self::withoutHeaders($kept, [self::BCC_RECORD]);
+      $message['headers'] = self::withoutHeaders($headers, [self::BCC_RECORD]);
+    }
     if ($decision->action === MailDecision::UNCHANGED) {
       return;
     }
@@ -302,6 +335,9 @@ final class MailGuard {
     }
 
     $decision = self::decide($policy->mail, $to, $cc, $bcc);
+    if (!self::onlyRerouteTargets($decision->recipients(), $policy)) {
+      $message->getHeaders()->remove(self::BCC_RECORD);
+    }
     if ($decision->action === MailDecision::UNCHANGED) {
       return;
     }
@@ -379,11 +415,27 @@ final class MailGuard {
    * Whether everyone who can see the headers is a reroute address.
    */
   private static function onlyRerouteTargetsSee(MailDecision $decision, Policy $policy): bool {
-    if ($decision->action !== MailDecision::REROUTED) {
+    return $decision->action === MailDecision::REROUTED && self::onlyRerouteTargets($decision->recipients(), $policy);
+  }
+
+  /**
+   * Whether mail is rerouted and every entry is a reroute address.
+   *
+   * A record of the Bcc list is kept only while this holds. A message that
+   * carries one from an earlier pass loses it once anyone else would see it,
+   * such as an allowed address copied in after the first pass.
+   *
+   * @param list<string> $entries
+   *   Recipient entries.
+   * @param \Drupal\environment_guard\Policy\Policy $policy
+   *   The policy.
+   */
+  private static function onlyRerouteTargets(array $entries, Policy $policy): bool {
+    if ($policy->mail->effectiveMode() !== MailMode::Reroute) {
       return FALSE;
     }
     $targets = array_flip(array_map('strtolower', $policy->mail->rerouteTo));
-    foreach (array_merge($decision->to, $decision->cc, $decision->bcc) as $entry) {
+    foreach ($entries as $entry) {
       if (!isset($targets[strtolower((string) AddressList::address($entry))])) {
         return FALSE;
       }

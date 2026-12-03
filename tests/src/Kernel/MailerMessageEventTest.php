@@ -138,6 +138,34 @@ final class MailerMessageEventTest extends EnvironmentGuardKernelTestBase {
   }
 
   /**
+   * A record of the Bcc list never goes to a recipient added later.
+   *
+   * The first pass records the Bcc list because only the reroute address
+   * receives the message. A listener that then copies in an address the
+   * policy allows, such as a staff archive, would show it who was copied
+   * in secret.
+   */
+  public function testBccRecordIsDroppedForLaterRecipients(): void {
+    $this->setPolicy('development', [
+      'mail' => ['mode' => 'reroute', 'reroute_to' => ['qa@example.test'], 'allowed_recipients' => ['*@example.com']],
+    ]);
+    $first = $this->send($this->email());
+    $this->assertNotNull($first);
+    $message = $first->getOriginalMessage();
+    $this->assertInstanceOf(Email::class, $message);
+    $this->assertSame('audit@example.net', $message->getHeaders()->get('X-Environment-Guard-Original-Bcc')?->getBodyAsString(), 'Only the reroute address sees the record.');
+
+    $message->cc('archive@example.com');
+    $second = $this->send($message);
+    $this->assertNotNull($second);
+    $again = $second->getOriginalMessage();
+    $this->assertInstanceOf(Email::class, $again);
+    $this->assertSame(['qa@example.test', 'archive@example.com'], array_map(static fn (Address $a): string => $a->getAddress(), $second->getEnvelope()->getRecipients()));
+    $this->assertFalse($again->getHeaders()->has('X-Environment-Guard-Original-Bcc'), 'The archive address does not see the Bcc list.');
+    $this->assertSame('"Jane Doe" <jane@example.net>', $again->getHeaders()->get('X-Environment-Guard-Original-To')?->getBodyAsString(), 'The rest of the record is kept.');
+  }
+
+  /**
    * Production sends as addressed.
    */
   public function testProductionUntouched(): void {

@@ -30,7 +30,8 @@ final class TestHooks {
    * @param array<string, mixed> $message
    *   The message.
    * @param array<string, mixed> $params
-   *   Parameters: optional 'cc' and 'bcc' header values.
+   *   Parameters: optional 'cc' and 'bcc' header values, and 'headers',
+   *   more headers by name.
    */
   #[Hook('mail')]
   public function mail(string $key, array &$message, array $params): void {
@@ -40,6 +41,9 @@ final class TestHooks {
       if (!empty($params[$param])) {
         $message['headers'][$header] = $params[$param];
       }
+    }
+    foreach (is_array($params['headers'] ?? NULL) ? $params['headers'] : [] as $name => $value) {
+      $message['headers'][$name] = $value;
     }
   }
 
